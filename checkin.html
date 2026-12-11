@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>تسجيل الحضور — نظام الحضور الجامعي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<style>
+  .checkin-card{max-width:440px}
+  .session-box{background:#f6f9fa;border:1px solid var(--line-2);border-radius:14px;padding:15px 17px;text-align:right;margin-bottom:20px}
+  .session-course{font-weight:800;font-size:16px;margin-bottom:3px}
+  .session-meta{color:var(--muted);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 12px}
+  .gps-row{display:flex;align-items:center;gap:9px;background:var(--teal-soft);color:var(--teal-d);
+    border-radius:12px;padding:10px 13px;font-size:12.5px;font-weight:600;margin-bottom:4px}
+  .gps-row.err{background:var(--bad-soft);color:#b93a3a}
+  .gps-dot{width:9px;height:9px;border-radius:50%;background:currentColor;flex:0 0 9px;animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .success-mark{width:74px;height:74px;border-radius:50%;background:var(--ok-soft);color:#20b875;
+    display:flex;align-items:center;justify-content:center;margin:0 auto 18px;font-size:34px;font-weight:800}
+  .big-code{font-size:30px;font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums}
+  .auth-wrap{padding-top:52px}
+</style>
+</head>
+<body>
+<div class="auth-wrap">
+  <div style="position:fixed;top:10px;left:14px;right:14px;z-index:60;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none">
+    <div class="auth-logo" style="margin:0;pointer-events:auto">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>
+      </svg>
+    </div>
+    <a class="btn ghost sm" href="./student.html" style="pointer-events:auto">سجلي</a>
+  </div>
+  <div class="auth-card checkin-card" id="app">
+    <h1>تسجيل الحضور</h1>
+    <p class="sub" id="subtitle">أدخل رقمك الجامعي للمتابعة</p>
+    <div id="sessionBox"></div>
+    <form id="form" novalidate>
+      <div class="field">
+        <label for="code">الرقم الجامعي</label>
+        <input type="number" id="code" inputmode="numeric" placeholder="مثال: 20260101" required>
+      </div>
+      <div class="field">
+        <label for="pin">الرقم السري</label>
+        <input type="password" id="pin" inputmode="numeric" maxlength="12" placeholder="6 أرقام على الأقل" required>
+        <span class="hint" id="pinHint">أول مرة؟ اكتب رقمًا سريًا من 6 أرقام وسيُحفظ لك.</span>
+      </div>
+      <div id="gpsRow" class="gps-row"><span class="gps-dot"></span><span id="gpsText">سنطلب موقعك عند التسجيل للتأكد من وجودك في القاعة</span></div>
+      <div id="msg" class="form-error hidden"></div>
+      <button type="submit" class="btn block" id="btn">تسجيل الحضور</button>
+    </form>
+    <div class="auth-foot">
+      لا يعمل التسجيل إلا داخل نطاق القاعة وبعد فتح المحاضرة من أستاذ المادة.<br>
+      إذا لم يعمل الموقع، اسمح للمتصفح بالوصول إلى موقعك.
+    </div>
+  </div>
+</div>
+
+<script src="./assets/app.js"></script>
+<script src="./assets/i18n.js"></script>
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  const token = params.get('s') || params.get('token') || '';
+  const box = $('#sessionBox'), form = $('#form'), btn = $('#btn'), msg = $('#msg');
+  let session = null;
+
+  function fail(title, text, icon = '⚠️') {
+    $('#app').innerHTML = `<div class="success-mark" style="background:var(--bad-soft);color:#b93a3a">${icon}</div>
+      <h1>${escapeHtml(title)}</h1><p class="sub" style="margin-bottom:0">${escapeHtml(text)}</p>`;
+  }
+
+  function showMsg(text) { msg.textContent = text; msg.classList.remove('hidden'); }
+  function clearMsg() { msg.classList.add('hidden'); }
+
+  async function boot() {
+    if (!token) return fail('رابط غير صحيح', 'افتح الصفحة من رمز QR المعروض في المحاضرة.', '🔗');
+    try {
+      const rows = await rpc('student_session_info', { p_qr_token: token });
+      if (!rows || !rows.length) return fail('المحاضرة غير موجودة', 'تأكد من مسح رمز المحاضرة الحالية.', '🔗');
+      session = rows[0];
+      if (session.status !== 'open') return fail('التسجيل مغلق', 'لم تُفتح محاضرة هذه المادة الآن، أو أُغلق تسجيل الحضور.', '⏱️');
+      box.innerHTML = `<div class="session-box">
+        <div class="session-course">${escapeHtml(session.course_name)}</div>
+        <div class="session-meta">
+          <span>${escapeHtml(session.course_code)} · شعبة ${fmtInt(session.section_no)}</span>
+          <span>${escapeHtml(session.room || '')}</span>
+          <span>${fmtDate(session.session_date)}</span>
+        </div></div>`;
+    } catch (err) {
+      fail('تعذّر تحميل المحاضرة', err.message);
+    }
+  }
+
+  function getLocation() {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) return reject(new Error('المتصفح لا يدعم تحديد الموقع.'));
+      $('#gpsText').textContent = 'جاري تحديد موقعك…';
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude, accuracy: p.coords.accuracy }),
+        (e) => reject(new Error(e.code === 1 ? 'لم تسمح بالوصول إلى موقعك. اسمح به ثم أعد المحاولة.'
+          : e.code === 3 ? 'انتهت مهلة تحديد الموقع. حاول مرة أخرى.' : 'تعذّر تحديد موقعك. حاول مرة أخرى.')),
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+      );
+    });
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearMsg();
+    const code = Number($('#code').value);
+    const pin = $('#pin').value.trim();
+    if (!Number.isInteger(code) || code <= 0) return showMsg('أدخل رقمًا جامعيًا صحيحًا.');
+    if (pin.length < 6) return showMsg('الرقم السري 6 أرقام على الأقل.');
+
+    btn.disabled = true; btn.textContent = 'جاري التحقق…';
+    try {
+      const loc = await getLocation();
+      btn.textContent = 'جاري التسجيل…';
+      const rows = await rpc('student_checkin', {
+        p_code: code, p_pin: pin, p_qr_token: token,
+        p_latitude: loc.latitude, p_longitude: loc.longitude, p_accuracy: loc.accuracy
+      });
+      const r = rows && rows[0];
+      if (!r || !r.success) {
+        const row = $('#gpsRow'); row.classList.add('err');
+        $('#gpsText').textContent = 'لم يتم تسجيل الحضور';
+        return showMsg(r ? r.message : 'تعذّر تسجيل الحضور. حاول مرة أخرى.');
+      }
+      $('#app').innerHTML = `<div class="success-mark">✓</div>
+        <h1>تم تسجيل حضورك</h1>
+        <p class="sub">${escapeHtml(r.course_name || '')}</p>
+        <div class="session-box" style="text-align:center">
+          <div class="big-code">${escapeHtml(String(code))}</div>
+          <div class="session-meta" style="justify-content:center;margin-top:6px">
+            <span>${fmtDate(new Date())}</span><span>${fmtTime(r.checked_in_at || new Date())}</span>
+          </div>
+        </div>
+        <p class="small muted">يمكنك إغلاق الصفحة الآن.</p>`;
+    } catch (err) {
+      showMsg(err.message);
+    } finally {
+      if (btn.isConnected) { btn.disabled = false; btn.textContent = 'تسجيل الحضور'; }
+    }
+  });
+
+  boot();
+})();
+</script>
+</body>
+</html>
