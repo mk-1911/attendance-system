@@ -3,13 +3,6 @@
    ============================================================ */
 const stateP = { token: '', me: null };
 
-function homeFor(me) {
-  if (!me) return './index.html';
-  if (me.is_system_admin) return './system.html';
-  if (me.can_view_all_sections) return './affairs.html';
-  if (me.can_manage_settings) return './settings.html';
-  return './staff.html';
-}
 
 function show(text) { const m = $('#msg'); m.textContent = text; m.classList.remove('hidden'); }
 

@@ -174,7 +174,7 @@
     b.setAttribute('data-no-i18n', '');
     b.title = 'Language / اللغة';
     b.textContent = lang === 'en' ? 'ع' : 'EN';
-    b.style.cssText = 'position:fixed;bottom:14px;left:14px;z-index:9999;border:1px solid #d7e3e1;background:#fff;color:#0f766e;border-radius:999px;padding:7px 12px;font:600 12px/1 Cairo,system-ui;box-shadow:0 6px 18px rgba(15,23,42,.12);cursor:pointer';
+    b.className = 'lang-toggle'; b.style.cssText = 'position:fixed;bottom:14px;left:14px;z-index:30;border:1px solid #d7e3e1;background:#fff;color:#0f766e;border-radius:999px;padding:7px 12px;font:600 12px/1 Cairo,system-ui;box-shadow:0 6px 18px rgba(15,23,42,.12);cursor:pointer';
     b.addEventListener('click', () => setLang(lang === 'en' ? 'ar' : 'en'));
     document.body.appendChild(b);
   }

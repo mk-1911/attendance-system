@@ -3,14 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>لوحة شؤون الطلاب — نظام الحضور الجامعي</title>
+<title>Hudoori — لوحة شؤون الطلاب — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
 </head>
-<body>
+<body class="page-affairs">
 
 <!-- تسجيل الدخول -->
 <div class="auth-wrap" id="loginState">
@@ -18,7 +23,7 @@
     <div class="auth-logo">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     </div>
-    <h1>لوحة شؤون الطلاب</h1>
+    <div class="wordmark">Hudoori</div><div class="wordmark-sub">نظام الحضور الجامعي</div><h1>لوحة شؤون الطلاب</h1>
     <p class="sub">متابعة غياب الطلاب على مستوى الجامعة والإنذارات</p>
     <form id="loginForm" novalidate>
       <div class="field"><label for="staffCode">الرقم الوظيفي</label>
@@ -63,7 +68,7 @@
       </div>
       <div class="sidebar-foot">
         <div class="user-chip"><div class="avatar" id="userInitials">—</div>
-          <div style="min-width:0"><div class="user-name" id="userName">—</div><div class="user-role">شؤون الطلاب</div></div></div>
+          <div class="u3f9f96"><div class="user-name" id="userName">—</div><div class="user-role">شؤون الطلاب</div></div></div>
       </div>
     </aside>
     <div class="main">

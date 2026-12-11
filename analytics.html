@@ -3,35 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>التحليلات — نظام الحضور الجامعي</title>
+<title>Hudoori — التحليلات — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-  .tab{border:1px solid #e2e8ee;background:#fff;border-radius:999px;padding:8px 14px;font:600 13px Cairo;color:#475569;cursor:pointer}
-  .tab.active{background:var(--navy);color:#fff;border-color:var(--navy)}
-  .term-pick{padding:8px 12px;border:1px solid #dbe3ea;border-radius:10px;font:13px Cairo;background:#fff}
-  .rate{display:flex;align-items:center;gap:8px;min-width:120px}
-  .rate .bar{flex:1;height:7px;border-radius:99px;background:#eef2f5;overflow:hidden;margin:0}
-  .rate .bar i{display:block;height:100%;border-radius:99px;background:var(--ok)}
-  .rate.warn .bar i{background:var(--warn)}
-  .rate.bad .bar i{background:var(--bad)}
-  .down{color:#b93a3a;font-weight:700}
-  .up{color:#158a58;font-weight:700}
-  @media(max-width:700px){.table-wrap table{min-width:680px}}
-</style>
+
 </head>
-<body>
+<body class="page-analytics">
 
 <div class="auth-wrap" id="loginState">
   <div class="auth-card">
     <div class="auth-logo">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
     </div>
-    <h1>التحليلات</h1>
+    <div class="wordmark">Hudoori</div><div class="wordmark-sub">نظام الحضور الجامعي</div><h1>التحليلات</h1>
     <p class="sub">أين يتراجع الحضور، ومن يحتاج مكالمة هذا الأسبوع</p>
     <form id="loginForm" novalidate>
       <div class="field"><label for="staffCode">الرقم الوظيفي</label>
@@ -60,7 +52,7 @@
       <nav class="nav" id="navRoot"></nav>
       <div class="sidebar-foot">
         <div class="user-chip"><div class="avatar" id="userInitials">—</div>
-          <div style="min-width:0"><div class="user-name" id="userName">—</div><div class="user-role">التحليلات</div></div></div>
+          <div class="u3f9f96"><div class="user-name" id="userName">—</div><div class="user-role">التحليلات</div></div></div>
       </div>
     </aside>
     <div class="main">

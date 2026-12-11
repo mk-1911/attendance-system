@@ -81,7 +81,7 @@ async function load() {
       p_term_id: stateN.termId ? Number(stateN.termId) : null
     });
   } catch (e) {
-    content.innerHTML = `<div class="card card-pad" style="color:#b93a3a">${escapeHtml(e.message)}</div>`;
+    content.innerHTML = `<div class="card card-pad u3582a1">${escapeHtml(e.message)}</div>`;
     return;
   }
   fillTerms();
@@ -97,7 +97,11 @@ function fillTerms() {
 
 /* ---------- العرض ---------- */
 function rateCell(v) {
-  const n = Number(v || 0);
+  // شعبة بلا محاضرات مغلقة: لا نسبة لها، فتُعرض شرطة وليس ٠٪ حمراء
+  if (v === null || v === undefined) {
+    return `<div class="rate"><div class="bar"></div><span class="muted small" title="لا محاضرات بعد">لا محاضرات بعد</span></div>`;
+  }
+  const n = Number(v);
   const cls = n >= 90 ? '' : n >= 80 ? 'warn' : 'bad';
   return `<div class="rate ${cls}"><div class="bar"><i style="width:${Math.max(2, Math.min(100, n))}%"></i></div><b class="num">${fmtPct(n)}</b></div>`;
 }
@@ -114,12 +118,12 @@ function kpis() {
   const card = (label, value, ico, cls) => `<div class="card kpi">
     <div class="kpi-top"><div class="kpi-label">${label}</div><div class="kpi-ico ${cls}">${ico}</div></div>
     <div class="kpi-value">${value}</div></div>`;
-  return `<div class="grid kpis">
+  return `<div class="grid kpis k6">
     ${card('نسبة الحضور', fmtPct(s.rate), '✓', 'ok')}
     ${card('الطلاب', fmtInt(s.students), '👥', 'teal')}
     ${card('المحاضرات', fmtInt(s.held), '🗓️', 'blue')}
-    ${card('تحت الإنذار', fmtInt(s.warnings), '!', 'warn')}
-    ${card('بلغوا حد الحرمان', fmtInt(s.blocked), '⛔', 'warn')}
+    ${card('فوق حد الإنذار', fmtInt(s.warnings), '!', 'warn')}
+    ${card('فوق حد الحرمان', fmtInt(s.blocked), '⛔', 'warn')}
     ${card('شعب تتراجع', fmtInt(s.degrading), '↓', 'warn')}
   </div>`;
 }
@@ -150,7 +154,7 @@ function render() {
         <td class="num">${fmtInt(s.warnings)}</td>
         <td class="num">${fmtInt(s.blocked)}</td></tr>`));
   } else if (stateN.tab === 'instructors') {
-    body = table(['الأستاذ', 'شعب', 'طلاب', 'الحضور', 'أضعف شعبة', 'طلاب تحت الإنذار'],
+    body = table(['الأستاذ', 'شعب', 'طلاب', 'الحضور', 'أضعف شعبة', 'طلاب فوق حد الإنذار'],
       (d.instructors || []).map((i) => `<tr>
         <td><b>${escapeHtml(i.full_name)}</b><div class="t-sub" dir="ltr">${escapeHtml(i.staff_code)}</div></td>
         <td class="num">${fmtInt(i.sections)}</td>
@@ -209,7 +213,7 @@ function exportCsv() {
   let rows = [];
   if (stateN.tab === 'sections') rows = [['الشعبة', 'المقرر', 'الأستاذ', 'طلاب', 'محاضرات', 'نسبة الحضور', 'الاتجاه', 'إنذار', 'حرمان'],
     ...(d.sections || []).map((s) => [s.code, s.course_name, s.staff_names || '', s.students, s.held, s.rate, s.trend ?? '', s.warnings, s.blocked])];
-  else if (stateN.tab === 'instructors') rows = [['الأستاذ', 'الرقم', 'شعب', 'طلاب', 'الحضور', 'أضعف شعبة', 'تحت الإنذار'],
+  else if (stateN.tab === 'instructors') rows = [['الأستاذ', 'الرقم', 'شعب', 'طلاب', 'الحضور', 'أضعف شعبة', 'فوق حد الإنذار'],
     ...(d.instructors || []).map((i) => [i.full_name, i.staff_code, i.sections, i.students, i.rate, i.worst_section || '', i.at_risk])];
   else if (stateN.tab === 'departments') rows = [['القسم', 'شعب', 'طلاب', 'الحضور', 'إنذار', 'حرمان'],
     ...(d.departments || []).map((x) => [x.department_ar, x.sections, x.students, x.rate, x.warnings, x.blocked])];

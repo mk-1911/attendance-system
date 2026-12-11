@@ -111,7 +111,7 @@ async function loadFacets() {
 function filtersHtml() {
   const f = stateA.facets || { actions: [], entities: [], actors: [] };
   const opt = (v, label) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`;
-  return `<div class="card card-pad" style="margin-bottom:14px">
+  return `<div class="card card-pad u617963">
     <div class="filters">
       <div class="field"><label>الفاعل</label><input id="f_actor" list="actorsList" placeholder="اسم أو رقم">
         <datalist id="actorsList">${(f.actors || []).map((a) => opt(a, a)).join('')}</datalist></div>
@@ -154,7 +154,7 @@ async function load(reset) {
     stateA.total = rows.length ? Number(rows[0].total) : stateA.total;
     stateA.offset = stateA.rows.length;
   } catch (e) {
-    content.innerHTML = filtersHtml() + `<div class="card card-pad" style="color:#b93a3a">${escapeHtml(e.message)}</div>`;
+    content.innerHTML = filtersHtml() + `<div class="card card-pad u3582a1">${escapeHtml(e.message)}</div>`;
     bindFilterBtns();
     return;
   }
@@ -210,7 +210,7 @@ function render() {
   const roleAr = { system_admin: 'مدير نظام', affairs: 'شؤون', settings: 'إعدادات', teacher: 'أستاذ', student: 'طالب', system: 'النظام', public: 'تسجيل ذاتي' };
   const rows = stateA.rows.map((r) => `
     <tr>
-      <td class="num" style="white-space:nowrap">${fmtDateShort(r.at)}<div class="act-sub">${fmtTime(r.at)}</div></td>
+      <td class="num u4ddbe9">${fmtDateShort(r.at)}<div class="act-sub">${fmtTime(r.at)}</div></td>
       <td>${escapeHtml(r.actor_label || '—')}<div class="act-sub"><span class="role ${escapeHtml(r.actor_role || 'system')}">${escapeHtml(roleAr[r.actor_role] || r.actor_role || '—')}</span></div></td>
       <td><span class="act">${escapeHtml(actionLabel(r))}</span><div class="act-sub">${escapeHtml(ENTITY_AR[r.entity] || r.entity || '')}${r.entity_id ? ' · ' + escapeHtml(r.entity_id) : ''}</div></td>
       <td>${summarize(r)}</td>
@@ -221,11 +221,11 @@ function render() {
       <div class="table-wrap">
         <table>
           <thead><tr><th>الوقت</th><th>الفاعل</th><th>العملية</th><th>ما تغيّر</th></tr></thead>
-          <tbody>${rows || `<tr><td colspan="4" class="muted" style="padding:18px">لا توجد عمليات مطابقة.</td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td class="muted u9128d9" colspan="4">لا توجد عمليات مطابقة.</td></tr>`}</tbody>
         </table>
       </div>
     </div>
-    ${stateA.rows.length < stateA.total ? `<div style="text-align:center;margin-top:12px"><button class="btn ghost" id="moreBtn">تحميل المزيد (${fmtInt(stateA.rows.length)} / ${fmtInt(stateA.total)})</button></div>` : ''}`;
+    ${stateA.rows.length < stateA.total ? `<div class="ud6c6d5"><button class="btn ghost" id="moreBtn">تحميل المزيد (${fmtInt(stateA.rows.length)} / ${fmtInt(stateA.total)})</button></div>` : ''}`;
   $('#countPill').textContent = `${fmtInt(stateA.total)} عملية`;
   $('#pageSub').textContent = stateA.rows.length ? `أحدث ${fmtInt(stateA.rows.length)} عملية` : 'لا عمليات';
   bindFilterBtns();

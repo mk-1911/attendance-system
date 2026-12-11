@@ -3,36 +3,27 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>سجلي — نظام الحضور الجامعي</title>
+<title>Hudoori — سجلي — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .stu-wrap{max-width:860px;margin:0 auto;padding:26px 16px 70px}
-  .stu-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
-  .course-card{border:1px solid #e2e8ee;border-radius:16px;padding:14px 16px;margin-bottom:12px;background:#fff}
-  .cc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
-  .cc-code{font-weight:800;font-size:15px;color:#0f766e}
-  .cc-name{font-weight:600;font-size:13.5px}
-  .cc-meta{color:#64748b;font-size:12px;margin-top:2px}
-  .cc-stats{display:flex;gap:14px;margin-top:10px;flex-wrap:wrap}
-  .stat{background:#f8fafc;border-radius:10px;padding:8px 12px;min-width:86px}
-  .stat b{display:block;font-size:17px}
-  .stat span{font-size:11.5px;color:#64748b}
-  .bar{height:8px;border-radius:99px;background:#eef2f5;margin-top:12px;overflow:hidden}
-  .bar i{display:block;height:100%;border-radius:99px}
-</style>
+
 </head>
-<body>
+<body class="page-student">
 <div class="stu-wrap">
   <div class="stu-head">
-    <div style="display:flex;align-items:center;gap:12px">
-      <div class="brand-mark">ح</div>
+    <div class="u9f0e4d">
+      <div class="brand-mark"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
       <div>
-        <div style="font-weight:800;font-size:18px">سجلي الدراسي</div>
-        <div class="muted" style="font-size:13px">حضورك وغيابك في كل مقرر</div>
+        <div class="ue614e5">سجلي الدراسي</div>
+        <div class="muted u3044b6">حضورك وغيابك في كل مقرر</div>
       </div>
     </div>
     <button class="btn ghost sm hidden" id="logoutBtn" type="button">خروج</button>

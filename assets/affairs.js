@@ -2,7 +2,7 @@
    لوحة شؤون الطلاب — متابعة الغياب والإنذارات
    ============================================================ */
 const TOKEN_KEY_A = TOKEN_KEY;
-const stateA = { token: '', staff: null, min: 10, sectionId: '', search: '', rows: [], sections: [] };
+const stateA = { token: '', staff: null, min: 10, sectionId: '', search: '', rows: [], sections: [], page: 1, total: 0 };
 const contentA = $('#content');
 
 const BADGE_A = {
@@ -99,35 +99,49 @@ $('#exportBtn').addEventListener('click', exportRows);
 
 /* ---------- البيانات ---------- */
 async function load() {
-  contentA.innerHTML = `<div class="card card-pad" style="color:var(--muted)">جاري التحميل…</div>`;
+  // هيكل الشاشة يظهر فوراً، ثم تُملأ بالبيانات من نداء واحد
+  contentA.innerHTML = skeletonA();
   try {
-    const [ov, sections, rows] = await Promise.all([
-      rpc('affairs_overview', { p_token: stateA.token }),
-      rpc('affairs_sections', { p_token: stateA.token }),
-      rpc('affairs_students', { p_token: stateA.token, p_section_id: stateA.sectionId || null,
-        p_min_percent: stateA.min, p_search: stateA.search || null })
-    ]);
-    stateA.sections = sections || [];
-    stateA.rows = rows || [];
-    render((ov && ov[0]) || {});
+    // صفحة واحدة من الخادم: ٥٠ صفاً، ومعه العدد الكلي
+    const d = await rpc('affairs_dashboard', { p_token: stateA.token,
+      p_min_percent: stateA.min, p_section_id: stateA.sectionId || null,
+      p_search: stateA.search || null,
+      p_limit: 50, p_offset: (Math.max(1, stateA.page || 1) - 1) * 50 });
+    stateA.sections = d.sections || [];
+    stateA.rows = d.students || [];
+    stateA.total = Number(d.students_total || 0);
+    if (!stateA.rows.length && stateA.page > 1) { stateA.page = 1; return load(); }
+    render(d.overview || {});
   } catch (err) {
     if (err.code === '28000') { clearSession(); location.reload(); return; }
     contentA.innerHTML = `<div class="card card-pad"><div class="form-error">${escapeHtml(err.message)}</div></div>`;
   }
 }
 
+function skeletonA() {
+  const sk = (h) => `<div style="height:${h}px;border-radius:10px;background:linear-gradient(90deg,#eef2f5,#f7fafb,#eef2f5);background-size:200% 100%;animation:sk 1.2s linear infinite"></div>`;
+  return `<style>@keyframes sk{0%{background-position:0 0}100%{background-position:-200% 0}}</style>
+    <div class="kpis grid" style="margin-bottom:18px">${Array.from({length:4}).map(() => `<div class="card kpi">${sk(12)}<div style="height:14px"></div>${sk(26)}</div>`).join('')}</div>
+    <div class="card card-pad">${sk(14)}<div style="height:10px"></div>${sk(14)}<div style="height:10px"></div>${sk(14)}<div style="height:10px"></div>${sk(14)}</div>`;
+}
+
 function render(o) {
+  const PAGE_SIZE = 50;
+  const total = Number(stateA.total || stateA.rows.length);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, stateA.page || 1), pages);
+  const pageRows = stateA.rows;
   contentA.innerHTML = `
     <div class="grid kpis" style="margin-bottom:18px">
-      ${kpiCard('blue', 'إجمالي الطلاب', fmtInt(o.students), `${fmtInt(o.sections)} شعبة نشطة`, 'users')}
+      ${kpiCard('blue', 'طلاب مسجّلون', fmtInt(o.students), `${fmtInt(o.sections)} شعبة نشطة — العدد للطلاب الأفراد`, 'users')}
       ${kpiCard('warn', 'فوق حد الإنذار', fmtInt(o.warnings), '10% من محاضرات المادة', 'alert')}
       ${kpiCard('bad', 'فوق حد الحرمان', fmtInt(o.blocked), '25% من محاضرات المادة', 'ban')}
-      ${kpiCard('teal', 'متوسط الغياب', fmtPct(o.avg_absence), `${fmtInt(o.sessions_held)} محاضرة مسجّلة`, 'chart')}
+      ${kpiCard('teal', 'متوسط الغياب', Number(o.sessions_held) === 0 ? '<span class="muted">لا محاضرات بعد</span>' : fmtPct(o.avg_absence), Number(o.sessions_held) === 0 ? 'لم تُسجّل محاضرة مغلقة بعد' : `${fmtInt(o.sessions_held)} محاضرة مسجّلة`, 'chart')}
     </div>
 
     <section class="card" style="margin-bottom:18px">
       <div class="card-head"><h2>${stateA.min === 0 ? 'كل الطلاب' : stateA.min === 25 ? 'المعرضون للحرمان' : 'الطلاب فوق حد الإنذار'}</h2>
-        <span class="spacer"></span><span class="small muted">${fmtInt(stateA.rows.length)} طالباً</span></div>
+        <span class="spacer"></span><span class="small muted">${fmtInt(total)} طالباً · صفحة ${fmtInt(page)} من ${fmtInt(pages)}</span></div>
       <div class="card-pad" style="display:flex;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--line-2)">
         <select id="fSection" style="max-width:260px">
           <option value="">كل الشعب</option>
@@ -138,7 +152,7 @@ function render(o) {
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>الطالب</th><th class="hide-sm">المقرر</th><th>الغياب</th><th>النسبة</th><th>الحالة</th><th class="hide-sm">آخر حضور</th></tr></thead>
-        <tbody>${stateA.rows.map((r) => `<tr>
+        <tbody>${pageRows.map((r) => `<tr>
           <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub num">${fmtId(r.student_id)} · ${escapeHtml(r.phone || '')}</div>
             <div class="t-sub only-sm">${escapeHtml(r.course_code)} · شعبة ${fmtInt(r.section_no)}</div></td>
           <td class="hide-sm"><div class="t-sub">${escapeHtml(r.course_code)} · ${escapeHtml(r.course_name)} · شعبة ${fmtInt(r.section_no)}</div></td>
@@ -150,12 +164,17 @@ function render(o) {
           <div style="font-weight:700;color:var(--ink)">لا طلاب في هذا النطاق</div>
           <div class="small">لا أحد تجاوز الحد المحدد حالياً.</div></div></td></tr>`}</tbody>
       </table></div>
+      ${pages > 1 ? `<div class="card-pad" style="display:flex;gap:8px;align-items:center;justify-content:center;border-top:1px solid var(--line)">
+        <button class="btn ghost sm" id="prevPage" ${page <= 1 ? 'disabled' : ''}>السابق</button>
+        <span class="small muted">${fmtInt(page)} / ${fmtInt(pages)}</span>
+        <button class="btn ghost sm" id="nextPage" ${page >= pages ? 'disabled' : ''}>التالي</button>
+      </div>` : ''}
     </section>
 
     <section class="card">
       <div class="card-head"><h2>ملخص الشعب</h2></div>
       <div class="table-wrap"><table>
-        <thead><tr><th>المقرر</th><th>الشعبة</th><th>الطلاب</th><th>المحاضرات</th><th>إنذار</th><th>حرمان</th><th>متوسط الغياب</th></tr></thead>
+        <thead><tr><th>المقرر</th><th>الشعبة</th><th>تسجيلات</th><th>المحاضرات</th><th>إنذار</th><th>حرمان</th><th>متوسط الغياب</th></tr></thead>
         <tbody>${stateA.sections.map((s) => `<tr>
           <td><div class="t-name">${escapeHtml(s.course_name)}</div><div class="t-sub">${escapeHtml(s.course_code)}</div></td>
           <td>${fmtInt(s.section_no)}</td>
@@ -163,25 +182,37 @@ function render(o) {
           <td class="num">${fmtInt(s.sessions_held)}</td>
           <td>${s.warnings ? `<span class="badge warn">${fmtInt(s.warnings)}</span>` : '<span class="muted">—</span>'}</td>
           <td>${s.blocked ? `<span class="badge bad">${fmtInt(s.blocked)}</span>` : '<span class="muted">—</span>'}</td>
-          <td>${bar({ absence_percent: s.avg_absence, state: Number(s.avg_absence) >= 25 ? 'blocked' : Number(s.avg_absence) >= 10 ? 'warning' : 'ok' })}</td>
+          <td>${bar({ absence_percent: s.avg_absence, state: Number(s.avg_absence) >= 25 ? 'blocked' : Number(s.avg_absence) >= 10 ? 'warning' : 'ok' }, s.sessions_held)}</td>
         </tr>`).join('')}</tbody>
       </table></div>
+      <div class="card-pad small muted" style="display:none"></div>
+      <div class="hint" data-note>عمود «تسجيلات» يحسب تسجيل الطالب في الشعبة، فقد يظهر الطالب في أكثر من شعبة؛ عدد الطلاب الأفراد في الأعلى.</div>
     </section>
   `;
+
+  if ($('#prevPage')) $('#prevPage').addEventListener('click', () => { stateA.page = page - 1; load(); });
+  if ($('#nextPage')) $('#nextPage').addEventListener('click', () => { stateA.page = page + 1; load(); });
 
   $('#fApply').addEventListener('click', () => {
     stateA.sectionId = $('#fSection').value;
     stateA.search = $('#fSearch').value.trim();
+    stateA.page = 1;
     load();
   });
-  $('#fSection').addEventListener('change', () => { stateA.sectionId = $('#fSection').value; load(); });
-  $('#fSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { stateA.search = e.target.value.trim(); load(); } });
+  $('#fSection').addEventListener('change', () => { stateA.sectionId = $('#fSection').value; stateA.page = 1; load(); });
+  $('#fSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { stateA.search = e.target.value.trim(); stateA.page = 1; load(); } });
 }
 
-function bar(r) {
+function bar(r, sessions) {
+  // بلا محاضرات مغلقة: لا نسبة، فشرطة وشريط فارغ بدل صفر ملوّن
+  const held = sessions === undefined ? (r.sessions_held === undefined ? null : Number(r.sessions_held)) : Number(sessions);
+  if (held === 0) {
+    return `<div class="uaf4d19"><div class="bar"></div>
+      <span class="muted small" title="لا محاضرات بعد">لا محاضرات بعد</span></div>`;
+  }
   const pct = Number(r.absence_percent || 0);
   const tone = r.state === 'blocked' ? 'bad' : r.state === 'warning' ? 'warn' : '';
-  return `<div style="display:flex;align-items:center;gap:9px">
+  return `<div class="uaf4d19">
     <div class="bar ${tone}"><i style="width:${Math.min(100, pct)}%"></i></div>
     <span class="num small" style="min-width:44px">${fmtPct(pct)}</span></div>`;
 }
@@ -199,10 +230,25 @@ function kpiCard(tone, label, value, foot, icon) {
     <div class="kpi-value">${value}</div><div class="kpi-foot">${escapeHtml(foot)}</div></div>`;
 }
 
-function exportRows() {
-  if (!stateA.rows.length) { toast('لا توجد بيانات للتصدير', 'err'); return; }
+async function exportRows() {
+  if (!stateA.total && !stateA.rows.length) { toast('لا توجد بيانات للتصدير', 'err'); return; }
+  // التصدير يمر على الصفحات كلها، لا الصفحة المعروضة فقط
+  let all = [], off = 0, total = Infinity;
+  try {
+    while (all.length < total) {
+      const d = await rpc('affairs_dashboard', { p_token: stateA.token, p_min_percent: stateA.min,
+        p_section_id: stateA.sectionId || null, p_search: stateA.search || null,
+        p_limit: 500, p_offset: off });
+      const page = d.students || [];
+      total = Number(d.students_total || 0);
+      all = all.concat(page);
+      off += page.length;
+      if (!page.length) break;
+    }
+  } catch (e) { toast(e.message, 'err'); return; }
+  if (!all.length) { toast('لا توجد بيانات للتصدير', 'err'); return; }
   const header = ['الرقم الجامعي', 'اسم الطالب', 'الهاتف', 'المدينة', 'كود المقرر', 'المقرر', 'الشعبة', 'عدد الغياب', 'عدد المحاضرات', 'نسبة الغياب %', 'الحالة'];
-  const rows = stateA.rows.map((r) => [r.student_id, r.full_name, r.phone || '', r.city || '', r.course_code, r.course_name,
+  const rows = all.map((r) => [r.student_id, r.full_name, r.phone || '', r.city || '', r.course_code, r.course_name,
     r.section_no, r.absences, r.sessions_held, Number(r.absence_percent).toFixed(1),
     r.state === 'blocked' ? 'تجاوز حد الحرمان' : r.state === 'warning' ? 'تجاوز حد الإنذار' : r.state === 'no_sessions' ? 'لا محاضرات' : 'منتظم']);
   const csv = [header, ...rows].map((r) => r.map((v) => {

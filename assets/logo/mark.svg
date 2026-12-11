@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="إطار مسح وصفوف">
+  <g fill="none" stroke="#14b8a6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 22 V14 A2 2 0 0 1 14 12 H22" stroke-width="7"/>
+    <path d="M42 12 H50 A2 2 0 0 1 52 14 V22" stroke-width="7"/>
+    <path d="M52 42 V50 A2 2 0 0 1 50 52 H42" stroke-width="7"/>
+    <path d="M22 52 H14 A2 2 0 0 1 12 50 V42" stroke-width="7"/>
+    <path d="M21 24 H43" stroke-width="6"/>
+    <path d="M21 34 H43" stroke-width="6"/>
+    <path d="M21 44 H34" stroke-width="6"/>
+  </g>
+</svg>

@@ -130,53 +130,43 @@ async function show(view, keepScroll) {
 }
 
 function loadingBlock() {
-  return `<div class="card card-pad" style="display:flex;align-items:center;gap:12px;color:var(--muted)">
-    <div class="bar" style="width:120px"><i style="width:40%"></i></div> جاري التحميل…</div>`;
+  return `<div class="card card-pad u9e7893">
+    <div class="bar u088cf0"><i class="u51d488"></i></div> جاري التحميل…</div>`;
 }
 function errorBlock(msg) {
   return `<div class="card card-pad">
-    <div class="form-error" style="margin-bottom:14px">${escapeHtml(msg)}</div>
+    <div class="form-error u617963">${escapeHtml(msg)}</div>
     <button class="btn ghost" onclick="show(state.view)">إعادة المحاولة</button></div>`;
 }
 function emptyBlock(title, sub, icon = '📋') {
-  return `<div class="empty"><div class="empty-ico" style="font-size:22px">${icon}</div>
-    <div style="font-weight:700;color:var(--ink);margin-bottom:4px">${escapeHtml(title)}</div>
+  return `<div class="empty"><div class="empty-ico ub5ef88">${icon}</div>
+    <div class="u6c7b2a">${escapeHtml(title)}</div>
     <div class="small">${escapeHtml(sub || '')}</div></div>`;
 }
 
 /* ---------------- لوحة التحكم ---------------- */
 async function renderDashboard() {
-  const [ov, sections] = await Promise.all([
-    rpc('staff_overview', { p_token: state.token }),
-    rpc('staff_sections', { p_token: state.token })
-  ]);
-  state.sections = sections || [];
-  const o = (ov && ov[0]) || {};
-
-  const rosters = await Promise.all(state.sections.slice(0, 8).map((s) =>
-    rpc('staff_roster', { p_token: state.token, p_section_id: s.section_id })
-      .then((rows) => ({ section: s, rows }))
-      .catch(() => ({ section: s, rows: [] }))
-  ));
-
-  const atRisk = [];
-  rosters.forEach(({ section, rows }) => rows.forEach((r) => {
-    if (r.state === 'warning' || r.state === 'blocked') atRisk.push({ ...r, section });
+  // نداء واحد لكل ما تحتاجه اللوحة
+  const home = await rpc('staff_home', { p_token: state.token });
+  state.sections = home.sections || [];
+  const o = home.overview || {};
+  const atRisk = (home.at_risk || []).map((r) => Object.assign({}, r, {
+    section: state.sections.find((s) => String(s.section_id) === String(r.section_id)) || {}
   }));
-  atRisk.sort((a, b) => Number(b.absence_percent) - Number(a.absence_percent));
 
+  const anyHeld = state.sections.some((s) => Number(s.sessions_held) > 0);
   const openNow = state.sections.filter((s) => s.open_session_id);
   const todaySessions = openNow.length ? openNow : state.sections.filter((s) => Number(s.day_of_week) === new Date().getDay());
 
   content.innerHTML = `
-    <div class="grid kpis" style="margin-bottom:18px">
+    <div class="grid kpis ube2540">
       ${kpi('teal', 'الشعب التي أدرّسها', fmtInt(o.sections), `${fmtInt(o.students)} طالباً مسجّلاً`, 'book')}
       ${kpi('blue', 'محاضرات اليوم', fmtInt(o.today_sessions), openNow.length ? `${fmtInt(openNow.length)} جلسة مفتوحة الآن` : 'لا جلسات مفتوحة', 'cal')}
       ${kpi('warn', 'طلاب تجاوزوا حد الإنذار', fmtInt(o.warnings), 'الحد الافتراضي 10٪ من المحاضرات', 'alert')}
-      ${kpi('ok', 'متوسط نسبة الغياب', fmtPct(o.avg_absence), 'لكل طلابك هذا الفصل', 'chart')}
+      ${kpi('ok', 'متوسط نسبة الغياب', anyHeld ? fmtPct(o.avg_absence) : '<span class="muted">لا محاضرات بعد</span>', anyHeld ? 'لكل طلابك هذا الفصل' : 'لم تُسجّل محاضرة مغلقة بعد', 'chart')}
     </div>
 
-    <div class="grid cols-2" style="margin-bottom:18px">
+    <div class="grid cols-2 ube2540">
       <section class="card">
         <div class="card-head"><h2>محاضرات اليوم</h2>
           <span class="spacer"></span>
@@ -206,10 +196,10 @@ async function renderDashboard() {
       </section>
     </div>
 
-    <section class="card" style="margin-bottom:18px">
+    <section class="card ube2540">
       <div class="card-head"><h2>مقرراتي</h2><span class="spacer"></span>
         <button class="btn ghost sm" data-goto="sections">عرض الكل</button></div>
-      <div class="card-pad"><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr))">
+      <div class="card-pad"><div class="grid u9f30ae">
         ${state.sections.slice(0, 3).map(sectionCard).join('') || emptyBlock('لا شعب مسندة إليك', 'راجع شؤون أعضاء هيئة التدريس.', '📚')}
       </div></div>
     </section>
@@ -237,21 +227,27 @@ function iconSvg(name) {
 }
 
 function percentCell(r) {
+  // بلا محاضرات مسجّلة: لا نسبة، فشرطة بدل صفر
+  const held = r.sessions_held === undefined ? null : Number(r.sessions_held);
+  if (held === 0) {
+    return `<div class="uaf4d19"><div class="bar"></div>
+      <span class="muted small" title="لا محاضرات بعد">لا محاضرات بعد</span></div>`;
+  }
   const pct = Number(r.absence_percent || 0);
   const tone = r.state === 'blocked' ? 'bad' : r.state === 'warning' ? 'warn' : '';
-  return `<div style="display:flex;align-items:center;gap:9px">
+  return `<div class="uaf4d19">
     <div class="bar ${tone}"><i style="width:${Math.min(100, pct)}%"></i></div>
-    <span class="num small" style="min-width:44px">${fmtPct(pct)}</span></div>`;
+    <span class="num small u59c154">${fmtPct(pct)}</span></div>`;
 }
 
 function sectionCard(s) {
   return `<article class="section-card" data-open-section="${s.section_id}">
-    <div style="display:flex;align-items:center;gap:10px">
+    <div class="uc36754">
       <span class="course-code">${escapeHtml(s.course_code)}</span>
       ${s.open_session_id ? SESSION_BADGE.open : ''}
     </div>
     <div>
-      <div style="font-weight:800;font-size:16px">${escapeHtml(s.course_name)}</div>
+      <div class="ua97bc7">${escapeHtml(s.course_name)}</div>
       <div class="small muted">شعبة ${fmtInt(s.section_no)} · ${escapeHtml(s.term_name || '')}</div>
     </div>
     <div class="section-meta">
@@ -271,7 +267,7 @@ function bindCommon() {
 /* ---------------- المقررات ---------------- */
 async function renderSections() {
   state.sections = await rpc('staff_sections', { p_token: state.token });
-  content.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+  content.innerHTML = `<div class="grid ueeb03e">
     ${state.sections.map(sectionCard).join('') || emptyBlock('لا شعب مسندة إليك هذا الفصل', 'راجع شؤون أعضاء هيئة التدريس.', '📚')}
   </div>`;
   bindCommon();
@@ -284,12 +280,11 @@ function openSection(sectionId) {
 
 async function renderSection(sectionId) {
   if (!sectionId) return show('sections');
-  const [sections, sessions, roster, news] = await Promise.all([
-    rpc('staff_sections', { p_token: state.token }),
-    rpc('staff_sessions', { p_token: state.token, p_section_id: sectionId }),
-    rpc('staff_roster', { p_token: state.token, p_section_id: sectionId }),
-    rpc('staff_new_students', { p_token: state.token, p_section_id: sectionId }).catch(() => [])
-  ]);
+  const bundle = await rpc('staff_section', { p_token: state.token, p_section_id: sectionId });
+  const sections = bundle.sections || [];
+  const sessions = bundle.sessions || [];
+  const roster = bundle.roster || [];
+  const news = bundle.new_students || [];
   state.sections = sections;
   const s = sections.find((x) => String(x.section_id) === String(sectionId));
   if (!s) throw new Error('هذه الشعبة غير متاحة لك.');
@@ -298,41 +293,43 @@ async function renderSection(sectionId) {
   const max = roster.length ? Number(roster[0].max_percent) : 25;
   const warned = roster.filter((r) => r.state === 'warning').length;
   const blocked = roster.filter((r) => r.state === 'blocked').length;
-  const avg = roster.length ? roster.reduce((a, r) => a + Number(r.absence_percent || 0), 0) / roster.length : 0;
+  // المتوسط على الطلاب الذين لهم محاضرات فقط، حتى لا تُخفّضه شعبة بلا محاضرات
+  const withSessions = roster.filter((r) => Number(r.sessions_held) > 0);
+  const avg = withSessions.length ? withSessions.reduce((a, r) => a + Number(r.absence_percent || 0), 0) / withSessions.length : null;
 
   content.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
+    <div class="uc6f8fc">
       <button class="btn ghost sm" data-goto="sections">→ مقرراتي</button>
     </div>
 
     ${(news || []).length ? `
-    <section class="card card-pad" style="margin-bottom:16px;border-right:4px solid #f59e0b">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
-        <div style="font-weight:800;font-size:14px">تسجيلات جديدة (${fmtInt(news.length)})</div>
-        <div class="muted" style="font-size:12px">راجعها، وأزل أي تسجيل خاطئ — سجل الحضور يبقى محفوظاً</div>
+    <section class="card card-pad u442698">
+      <div class="u1d6c2d">
+        <div class="u6e97bf">تسجيلات جديدة (${fmtInt(news.length)})</div>
+        <div class="muted u6b9c17">راجعها، وأزل أي تسجيل خاطئ — سجل الحضور يبقى محفوظاً</div>
       </div>
       ${news.map((n) => `
-        <div class="list-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px dashed #eef2f5">
+        <div class="list-row u8a998e">
           <div class="list-main">
             <div class="t-name">${escapeHtml(n.full_name)} <span class="badge warn">جديد</span></div>
             <div class="t-sub">${escapeHtml(n.phone || '—')}${n.governorate ? ' · ' + escapeHtml(n.governorate) : ''}${n.age ? ' · ' + fmtInt(n.age) + ' سنة' : ''} · غياب ${fmtInt(n.absences)}/${fmtInt(n.sessions_held)}</div>
           </div>
-          <div style="display:flex;gap:6px">
+          <div class="u91294d">
             <button class="btn ghost sm" data-newact="ack" data-sid="${n.student_id}">تم الاطلاع</button>
             <button class="btn ghost sm" data-newact="remove" data-sid="${n.student_id}">إزالة</button>
           </div>
         </div>`).join('')}
     </section>` : ''}
 
-    <section class="card" style="margin-bottom:18px">
-      <div class="card-pad" style="display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start">
-        <div style="flex:1;min-width:240px">
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+    <section class="card ube2540">
+      <div class="card-pad ue97b59">
+        <div class="u7b62ef">
+          <div class="u23f36c">
             <span class="course-code">${escapeHtml(s.course_code)}</span>
             <span class="badge muted">شعبة ${fmtInt(s.section_no)}</span>
             ${s.open_session_id ? SESSION_BADGE.open : ''}
           </div>
-          <h1 style="font-size:23px;margin-bottom:8px">${escapeHtml(s.course_name)}</h1>
+          <h1 class="u55d8a2">${escapeHtml(s.course_name)}</h1>
           <div class="section-meta">
             <span>🗓️ ${dayName(s.day_of_week)} · ${hhmm(s.starts_at)}–${hhmm(s.ends_at)}</span>
             <span>📍 ${escapeHtml(s.room || 'بدون قاعة')}</span>
@@ -340,20 +337,20 @@ async function renderSection(sectionId) {
             <span>📊 ${fmtInt(s.sessions_held)} محاضرة مسجّلة</span>
           </div>
         </div>
-        <div style="display:flex;flex-direction:column;gap:9px;min-width:200px">
+        <div class="u3b14b3">
           <button class="btn" id="openTodayBtn">${s.open_session_id ? 'متابعة جلسة اليوم' : 'فتح محاضرة اليوم'}</button>
           <button class="btn ghost" id="exportSectionBtn">تصدير كشف الشعبة CSV</button>
         </div>
       </div>
-      <div class="card-pad" style="border-top:1px solid var(--line-2);display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px;padding-top:16px">
-        ${miniStat('متوسط الغياب', fmtPct(avg), '')}
-        ${miniStat('فوق حد الإنذار (' + fmtPct(limit) + ')', fmtInt(warned), 'warn')}
-        ${miniStat('فوق حد الحرمان (' + fmtPct(max) + ')', fmtInt(blocked), 'bad')}
+      <div class="card-pad u2373de">
+        ${miniStat('متوسط الغياب', Number(s.sessions_held) === 0 ? '<span class="muted">لا محاضرات بعد</span>' : (avg === null ? '<span class="muted">—</span>' : fmtPct(avg)), '')}
+        ${miniStat('فوق حد الإنذار (' + fmtPctText(limit) + ')', fmtInt(warned), 'warn')}
+        ${miniStat('فوق حد الحرمان (' + fmtPctText(max) + ')', fmtInt(blocked), 'bad')}
         ${miniStat('داخل الحد', fmtInt(roster.length - warned - blocked), 'ok')}
       </div>
     </section>
 
-    <section class="card" style="margin-bottom:18px">
+    <section class="card ube2540">
       <div class="card-head"><h2>المحاضرات</h2><span class="spacer"></span>
         <span class="small muted">تُسجَّل الغيابات تلقائياً عند إغلاق المحاضرة</span></div>
       ${sessions.length ? `<div class="table-wrap"><table>
@@ -376,7 +373,7 @@ async function renderSection(sectionId) {
         <thead><tr><th>الطالب</th><th>الغياب</th><th>الحالة</th><th class="hide-sm">آخر حضور</th></tr></thead>
         <tbody>${roster.map((r) => `<tr>
           <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub num">${fmtId(r.student_id)} · ${escapeHtml(r.phone || '')}</div></td>
-          <td><div class="num small" style="margin-bottom:5px">${fmtInt(r.absences)} من ${fmtInt(r.sessions_held)}</div>${percentCell(r)}</td>
+          <td><div class="num small u980cd4">${fmtInt(r.absences)} من ${fmtInt(r.sessions_held)}</div>${percentCell(r)}</td>
           <td>${STATE_BADGE[r.state] || ''}</td>
           <td class="num small hide-sm">${r.last_seen ? fmtDateShort(r.last_seen) : '—'}</td>
         </tr>`).join('') || `<tr><td colspan="4">${emptyBlock('لا طلاب مسجّلين', 'لم يُسجَّل أحد في هذه الشعبة بعد.', '👥')}</td></tr>`}</tbody>
@@ -395,7 +392,7 @@ async function renderSection(sectionId) {
 
 function miniStat(label, value, tone) {
   return `<div><div class="small muted">${escapeHtml(label)}</div>
-    <div style="font-size:22px;font-weight:800" class="${tone ? 'badge-' + tone : ''}">${value}</div></div>`;
+    <div class="u328f99 ${tone ? 'badge-' + tone : ''}">${value}</div></div>`;
 }
 
 async function openToday(s) {
@@ -428,7 +425,7 @@ async function renderSession(sessionId) {
   const qr = await liveQr(s.session_id);
 
   content.innerHTML = `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
+    <div class="uc6f8fc">
       <button class="btn ghost sm" id="backSection">→ ${escapeHtml(s.course_name)}</button>
       ${s.status === 'open' ? '<span class="badge teal">جلسة مفتوحة — الحضور يُسجَّل الآن</span>' : '<span class="badge muted">جلسة مغلقة</span>'}
     </div>
@@ -437,27 +434,27 @@ async function renderSession(sessionId) {
       <section class="card">
         <div class="card-head"><h2>رمز الحضور الثابت</h2></div>
         <div class="qr-card">
-          <div class="qr-box" id="qrBox">${qr.img ? `<img src="${qr.img}" alt="QR">` : '<div class="small muted" style="width:190px;text-align:center">تعذّر توليد الرمز</div>'}</div>
-          <div style="text-align:center;width:100%">
+          <div class="qr-box" id="qrBox">${qr.img ? `<img src="${qr.img}" alt="QR">` : '<div class="small muted u64f1f1">تعذّر توليد الرمز</div>'}</div>
+          <div class="uf85862">
             <div class="small muted" id="qrHint">${qr.hint}</div>
             <div class="qr-token" id="qrUrl">${escapeHtml(qr.url)}</div>
           </div>
-          <div style="width:100%;height:6px;background:var(--line-2);border-radius:99px;overflow:hidden">
-            <div id="qrBar" style="height:100%;width:100%;background:var(--teal);transition:width .9s linear"></div>
+          <div class="u8aea56">
+            <div id="qrBar" class="uc84c36"></div>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-top:4px">
-            <div style="text-align:center;background:var(--ok-soft);border-radius:12px;padding:10px">
-              <div style="font-size:22px;font-weight:800;color:#158a58">${fmtInt(s.present_count)}</div>
+          <div class="u9205e4">
+            <div class="u8c944f">
+              <div class="ueb8674">${fmtInt(s.present_count)}</div>
               <div class="tiny muted">حاضر</div>
             </div>
-            <div style="text-align:center;background:var(--bad-soft);border-radius:12px;padding:10px">
-              <div style="font-size:22px;font-weight:800;color:#b93a3a">${fmtInt(s.absent_count)}</div>
+            <div class="u06c8e8">
+              <div class="u365fb1">${fmtInt(s.absent_count)}</div>
               <div class="tiny muted">غائب</div>
             </div>
           </div>
           ${s.status === 'open'
-            ? `<button class="btn dark block" id="closeBtn" style="margin-top:4px">إغلاق المحاضرة وتسجيل الغياب</button>`
-            : `<div class="small muted" style="text-align:center">أُغلقت ${s.closed_at ? fmtDateShort(s.closed_at) + ' ' + fmtTime(s.closed_at) : ''}</div>`}
+            ? `<button class="btn dark block ua18ac8" id="closeBtn">إغلاق المحاضرة وتسجيل الغياب</button>`
+            : `<div class="small muted u13076d">أُغلقت ${s.closed_at ? fmtDateShort(s.closed_at) + ' ' + fmtTime(s.closed_at) : ''}</div>`}
         </div>
       </section>
 
@@ -496,7 +493,7 @@ function sessionRow(r) {
     : '<span class="badge muted">لم يسجّل</span>';
   return `<tr data-student="${r.student_id}">
     <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub">${fmtId(r.student_id)} · غياب ${fmtInt(r.absences)}/${fmtInt(r.sessions_held)} (${fmtPct(r.absence_percent)})</div></td>
-    <td class="hide-sm">${percentCell({ absence_percent: r.absence_percent, state: Number(r.absence_percent) >= 25 ? 'blocked' : Number(r.absence_percent) >= 10 ? 'warning' : 'ok' })}</td>
+    <td class="hide-sm">${percentCell({ absence_percent: r.absence_percent, sessions_held: r.sessions_held, state: Number(r.absence_percent) >= 25 ? 'blocked' : Number(r.absence_percent) >= 10 ? 'warning' : 'ok' })}</td>
     <td>${badge}</td>
     <td class="num small hide-sm">${r.checked_in_at ? fmtTime(r.checked_in_at) : '—'}</td>
     <td><div class="mark-btns">
@@ -667,7 +664,7 @@ async function renderReports() {
   data.forEach(({ s, rows: rs }) => rs.forEach((r) => rows.push({ ...r, section: s })));
 
   content.innerHTML = `
-    <section class="card" style="margin-bottom:18px">
+    <section class="card ube2540">
       <div class="card-head"><h2>ملخص الغياب لكل شعبة</h2><span class="spacer"></span>
         <button class="btn ghost sm" id="exportAllBtn">تصدير كل الطلاب CSV</button></div>
       <div class="table-wrap"><table>
@@ -675,7 +672,8 @@ async function renderReports() {
         <tbody>${data.map(({ s, rows: rs }) => {
           const w = rs.filter((r) => r.state === 'warning').length;
           const b = rs.filter((r) => r.state === 'blocked').length;
-          const avg = rs.length ? rs.reduce((a, r) => a + Number(r.absence_percent || 0), 0) / rs.length : 0;
+          const rsWith = rs.filter((r) => Number(r.sessions_held) > 0);
+          const avg = rsWith.length ? rsWith.reduce((a, r) => a + Number(r.absence_percent || 0), 0) / rsWith.length : 0;
           return `<tr>
             <td><div class="t-name">${escapeHtml(s.course_name)}</div><div class="t-sub">${escapeHtml(s.course_code)}</div></td>
             <td>${fmtInt(s.section_no)}</td>
@@ -683,7 +681,7 @@ async function renderReports() {
             <td class="num">${fmtInt(s.sessions_held)}</td>
             <td>${w ? `<span class="badge warn">${fmtInt(w)}</span>` : '<span class="muted">—</span>'}</td>
             <td>${b ? `<span class="badge bad">${fmtInt(b)}</span>` : '<span class="muted">—</span>'}</td>
-            <td>${percentCell({ absence_percent: avg, state: avg >= 25 ? 'blocked' : avg >= 10 ? 'warning' : 'ok' })}</td>
+            <td>${percentCell({ absence_percent: avg, sessions_held: s.sessions_held, state: avg >= 25 ? 'blocked' : avg >= 10 ? 'warning' : 'ok' })}</td>
           </tr>`;
         }).join('') || `<tr><td colspan="7">${emptyBlock('لا بيانات', 'لم تُسند إليك شعب بعد.', '📊')}</td></tr>`}</tbody>
       </table></div>
@@ -718,13 +716,13 @@ function renderSettings() {
     <div class="settings-layout">
       <section class="card">
         <div class="card-head"><h2>بيانات الحساب</h2></div>
-        <div class="card-pad" style="display:flex;flex-direction:column;gap:14px">
-          <div style="display:flex;align-items:center;gap:14px">
-            <div class="avatar" style="width:52px;height:52px;font-size:18px">${escapeHtml(initials(s.full_name))}</div>
-            <div><div style="font-weight:800;font-size:17px">${escapeHtml(s.full_name || '')}</div>
+        <div class="card-pad uf21b93">
+          <div class="u6008a8">
+            <div class="avatar u6369a0">${escapeHtml(initials(s.full_name))}</div>
+            <div><div class="ude6ca4">${escapeHtml(s.full_name || '')}</div>
               <div class="small muted">${escapeHtml([s.academic_title, s.department_ar].filter(Boolean).join(' · '))}</div></div>
           </div>
-          <div class="section-meta" style="flex-direction:column;gap:8px">
+          <div class="section-meta u3ab15b">
             <span>الرقم الوظيفي: <b class="num">${escapeHtml(s.staff_code || '')}</b></span>
             <span>الصلاحية: عرض مقرراتك المسندة فقط، وتسجيل الحضور فيها</span>
           </div>
@@ -734,7 +732,7 @@ function renderSettings() {
 
       <section class="card">
         <div class="card-head"><h2>تغيير كلمة المرور</h2></div>
-        <form class="card-pad" id="pwForm" style="display:flex;flex-direction:column;gap:13px">
+        <form class="card-pad uc2cae2" id="pwForm">
           <div class="field"><label for="curPw">كلمة المرور الحالية</label><input type="password" id="curPw" autocomplete="current-password" required></div>
           <div class="field"><label for="newPw">كلمة المرور الجديدة</label><input type="password" id="newPw" autocomplete="new-password" required>
             <span class="hint">6 أحرف على الأقل.</span></div>

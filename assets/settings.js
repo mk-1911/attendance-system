@@ -29,6 +29,7 @@ async function init() {
     document.body.innerHTML = NAV.deniedHtml(ME, 'settings');
     return;
   }
+  NAV.mountShell(ME, 'settings');
   $('#tabs').innerHTML = [['faculties', 'الكليات'], ['departments', 'الأقسام'], ['terms', 'الفصول الدراسية'],
     ['courses', 'المقررات'], ['sections', 'الشعب']]
     .map(([k, l]) => `<button class="tab" data-tab="${k}">${l}</button>`).join('');
@@ -44,7 +45,8 @@ async function reload() {
 function draw() {
   $$('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === TAB));
   const addLabel = { faculties: 'إضافة كلية', departments: 'إضافة قسم', terms: 'إضافة فصل', courses: 'إضافة مقرر', sections: 'إضافة شعبة' }[TAB];
-  let html = `<div class="head" style="margin-bottom:10px"><div class="muted" style="font-size:13px"></div>
+  // شريط أدوات مستقل فوق الجدول: زر الإضافة إجراء على الجدول لا على التبويبات
+  let html = `<div class="toolbar-head"><div class="small muted" data-toolbar-note></div>
     <button class="btn sm" id="addBtn" type="button">${addLabel}</button></div><div class="table-wrap card">`;
   if (TAB === 'faculties') html += table(['الكود', 'اسم الكلية', 'الأقسام', 'الحالة', ''], S.faculties.map((f) => [
     `<b>${escapeHtml(f.code)}</b>`, escapeHtml(f.name_ar), f.departments, stateBadge(f.is_active),
@@ -157,8 +159,8 @@ function openForm(entityRaw, id) {
   sheetRoot.innerHTML = `<div class="sheet"><div class="sheet-box">
     <h3>${title}</h3>
     <form id="sheetForm">${body}
-      <div id="sheetErr" class="form-error" style="display:none"></div>
-      <div style="display:flex;gap:8px;margin-top:14px">
+      <div class="form-error ucb4589" id="sheetErr"></div>
+      <div class="u37eadf">
         <button class="btn" type="submit">حفظ</button>
         <button class="btn ghost" type="button" id="cancelBtn">إلغاء</button>
       </div>

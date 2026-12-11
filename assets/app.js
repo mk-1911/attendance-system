@@ -41,7 +41,8 @@ async function rpc(name, params = {}) {
 function cleanError(error) {
   let msg = error.message || 'حدث خطأ غير متوقع. حاول مرة أخرى.';
   if (/JWT|apikey|Invalid API key/i.test(msg)) return 'تعذّر الاتصال بقاعدة البيانات. راجع إعدادات المشروع.';
-  if (/Failed to fetch|NetworkError/i.test(msg)) return 'تعذّر الاتصال بالشبكة. تحقّق من الإنترنت وحاول مرة أخرى.';
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(msg))
+    return 'لم يستجب الخادم. الأسباب المحتملة بالترتيب: رابط المشروع في config.js غير صحيح أو المشروع متوقف، ثم انقطاع الاتصال بالإنترنت. راجع config.js أولاً ثم الشبكة.';
   if (/permission denied|42501/.test(msg) && !/مقرراتك/.test(msg)) return 'ليست لديك صلاحية لهذا الإجراء.';
   return msg.replace(/^ERROR:\s*/i, '').trim();
 }
@@ -50,7 +51,10 @@ function cleanError(error) {
 const AR = 'ar-EG-u-nu-latn';
 const fmtInt = (n) => new Intl.NumberFormat(AR).format(Number(n || 0));
 const fmtId = (n) => (n === null || n === undefined || n === '') ? '—' : String(n);
-const fmtPct = (n) => `${new Intl.NumberFormat(AR, { maximumFractionDigits: 1 }).format(Number(n || 0))}%`;
+/* النسبة: الرقم أولاً ثم ٪ — داخل عزل LTR حتى لا تسبق العلامة الرقم في RTL */
+const fmtPct = (n) => `<span dir="ltr" style="unicode-bidi:isolate">${new Intl.NumberFormat(AR, { maximumFractionDigits: 1 }).format(Number(n || 0))}%</span>`;
+/* نسبة كنص عادي — للتسميات التي تمرّ عبر escapeHtml */
+const fmtPctText = (n) => new Intl.NumberFormat(AR, { maximumFractionDigits: 1 }).format(Number(n || 0)) + '%';
 const fmtDate = (d) => d ? new Intl.DateTimeFormat(AR, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Cairo' }).format(new Date(d)) : '—';
 const fmtDateShort = (d) => d ? new Intl.DateTimeFormat(AR, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Africa/Cairo' }).format(new Date(d)) : '—';
 const fmtTime = (d) => d ? new Intl.DateTimeFormat(AR, { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Cairo' }).format(new Date(d)) : '—';
@@ -77,12 +81,21 @@ function initials(name) {
   return (parts[0]?.[0] || '') + (parts[1]?.[0] || '');
 }
 
+/* ---------- الوجهة بعد الدخول: مصدر واحد لكل الصفحات ---------- */
+function homeFor(me) {
+  if (!me) return './index.html';
+  if (me.is_system_admin) return './system.html';
+  if (me.can_view_all_sections) return './affairs.html';
+  if (me.can_manage_settings) return './settings.html';
+  return './staff.html';
+}
+
 /* ---------- الشعار يعود إلى الصفحة الرئيسية لصاحب الجلسة ---------- */
 (function logoHome() {
   function target() {
     const page = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
     switch (page) {
-      case 'index.html': return getToken() ? './staff.html' : './index.html';
+      case 'index.html': return getToken() ? homeFor(getStaff()) : './index.html';
       case 'affairs.html': return './affairs.html';
       case 'checkin.html': return './student.html';
       case 'register.html': return './student.html';
@@ -94,7 +107,7 @@ function initials(name) {
       case 'settings.html':
       case 'students.html':
       case 'reports.html':
-        return './staff.html';
+        return homeFor(getStaff());
       default: return './index.html';
     }
   }

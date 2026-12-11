@@ -3,46 +3,62 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>الهيكل الأكاديمي — نظام الحضور الجامعي</title>
+<title>Hudoori — الهيكل الأكاديمي — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
-  .tab{border:1px solid #e2e8ee;background:#fff;border-radius:999px;padding:8px 14px;font:600 13px Cairo;color:#475569;cursor:pointer}
-  .tab.on{background:#0f766e;color:#fff;border-color:#0f766e}
-  .sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9000}
-  .sheet-box{background:#fff;border-radius:16px;max-width:620px;width:100%;max-height:90vh;overflow:auto;padding:20px}
-  .sheet-box h3{margin:0 0 14px;font-size:16px}
-  .wrap{max-width:1100px;margin:0 auto;padding:24px 16px 70px}
-  .head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{padding:9px 10px;text-align:right;border-bottom:1px solid #eef2f5;vertical-align:top}
-  th{color:#64748b;font-weight:600;font-size:12px;background:#f8fafc}
-  .row-actions{display:flex;gap:6px;flex-wrap:wrap}
-  .off{opacity:.55}
-  .field input,.field select{width:100%;box-sizing:border-box}
-</style>
+
 </head>
-<body>
-<div class="wrap">
-  <div class="head">
-    <div style="display:flex;align-items:center;gap:12px">
-      <div class="brand-mark">ح</div>
+<body class="page-settings">
+<div class="mobile-bar">
+  <div class="brand-mark"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
+  <div class="title">الهيكل الأكاديمي</div>
+  <button class="icon-btn" id="menuBtn" aria-label="القائمة">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+  </button>
+</div>
+
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
       <div>
-        <div style="font-weight:800;font-size:18px">الهيكل الأكاديمي</div>
-        <div class="muted" style="font-size:13px">الكليات والأقسام والفصول والمقررات والشعب</div>
+        <div class="brand-name">Hudoori</div>
+        <div class="brand-sub">الهيكل الأكاديمي</div>
       </div>
     </div>
-    <div style="display:flex;gap:8px">
-      <a class="btn ghost sm" href="./staff.html">بوابة التدريس</a>
-      <a class="btn ghost sm" href="./students.html">الطلاب</a>
+    <nav class="nav" id="navRoot"></nav>
+    <div class="sidebar-foot">
+      <div class="user-chip">
+        <div class="avatar" id="userInitials">—</div>
+        <div class="u2f0a1">
+          <div class="user-name" id="userName">—</div>
+          <div class="user-role" id="userRole">—</div>
+        </div>
+      </div>
+      <button class="btn ghost sm u5b7e2" id="logoutBtn" type="button">تسجيل الخروج</button>
     </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div>
+        <div class="topbar-title">الهيكل الأكاديمي</div>
+        <div class="topbar-sub">الكليات والأقسام والفصول والمقررات والشعب</div>
+      </div>
+    </header>
+    <main class="content">
+      <div class="tabs" id="tabs"></div>
+      <div id="panel"></div>
+    </main>
   </div>
-  <div class="tabs" id="tabs"></div>
-  <div id="panel"></div>
 </div>
 <div id="sheetRoot"></div>
 <script src="./assets/app.js"></script>

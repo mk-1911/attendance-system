@@ -3,34 +3,32 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>تسجيل الحضور — نظام الحضور الجامعي</title>
+<title>Hudoori — تسجيل الحضور — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .checkin-card{max-width:460px}
-  .session-box{background:#f6f9fa;border:1px solid var(--line-2);border-radius:14px;padding:13px 15px;text-align:right;margin-bottom:16px}
-  .session-course{font-weight:800;font-size:15px;margin-bottom:3px}
-  .session-meta{color:var(--muted);font-size:12.5px;display:flex;flex-wrap:wrap;gap:4px 12px}
-  .success-mark{width:74px;height:74px;border-radius:50%;background:var(--ok-soft);color:#20b875;
-    display:flex;align-items:center;justify-content:center;margin:0 auto 18px;font-size:34px;font-weight:800}
-  .big-code{font-size:30px;font-weight:800;letter-spacing:1px;font-variant-numeric:tabular-nums}
-  .auth-wrap{padding-top:52px}
-  .empty-box{background:#f8fafc;border:1px dashed #d7e0e8;border-radius:14px;padding:18px;text-align:center;color:var(--muted);font-size:13.5px}
-</style>
+
 </head>
-<body>
+<body class="checkin-page page-checkin">
 <div class="auth-wrap">
-  <div style="position:fixed;top:10px;left:14px;right:14px;z-index:60;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none">
-    <div class="auth-logo" style="margin:0;pointer-events:auto">
-      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>
-      </svg>
+  <div class="auth-top">
+    <div class="auth-top-brand">
+      <div class="brand-mark"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
+      <div>
+        <div class="auth-top-name">Hudoori</div>
+        <div class="auth-top-sub">نظام الحضور الجامعي</div>
+      </div>
     </div>
-    <a class="btn ghost sm" href="./student.html" style="pointer-events:auto">سجلي</a>
+    <a class="btn ghost sm" href="./student.html">سجلي</a>
   </div>
+
   <div class="auth-card checkin-card" id="app"></div>
 </div>
 
@@ -48,9 +46,9 @@
   }
 
   function scanOnly(title, text) {
-    app.innerHTML = `<div class="success-mark" style="background:var(--bad-soft);color:#b93a3a">⌁</div>
+    app.innerHTML = `<div class="success-mark u019369">⌁</div>
       ${head(title)}
-      <p class="sub" style="margin-bottom:16px">${escapeHtml(text)}</p>
+      <p class="sub u8e8697">${escapeHtml(text)}</p>
       <div class="empty-box">امسح رمز الحضور المعروض على شاشة الأستاذ، وسيُفتح هذا الرابط من الرمز نفسه.
         الرمز يتغيّر كل نصف دقيقة، فإن تأخّرت أعد المسح.</div>`;
   }
@@ -87,7 +85,7 @@
       <form id="form" novalidate>
         <div class="field">
           <label for="code">الرقم الجامعي</label>
-          <input type="number" id="code" inputmode="numeric" placeholder="مثال: 1001" required>
+          <input type="number" id="code" inputmode="numeric" placeholder="الرقم الجامعي من سجلك" required>
         </div>
         <div class="field">
           <label for="pin">الرقم السري</label>
@@ -122,13 +120,13 @@
       app.innerHTML = `<div class="success-mark">✓</div>
         <h1>تم تسجيل حضورك</h1>
         <p class="sub">${escapeHtml(r.course_name || info.course_name || '')}</p>
-        <div class="session-box" style="text-align:center">
+        <div class="session-box u13076d">
           <div class="big-code">${escapeHtml(String(code))}</div>
-          <div class="session-meta" style="justify-content:center;margin-top:6px">
+          <div class="session-meta u6377d2">
             <span>${fmtDate(new Date())}</span><span>${fmtTime(r.checked_in_at || new Date())}</span>
           </div>
         </div>
-        <p class="small muted" style="text-align:center">يمكنك إغلاق الصفحة الآن.</p>`;
+        <p class="small muted u13076d">يمكنك إغلاق الصفحة الآن.</p>`;
     } catch (err) {
       showMsg(err.message);
     } finally {

@@ -39,7 +39,7 @@ function renderLogin() {
       <div style="font-weight:700;margin-bottom:12px">أدخل رقمك الجامعي والرقم السري</div>
       <form id="loginForm">
         <div class="field"><label>الرقم الجامعي</label>
-          <input id="no" inputmode="numeric" maxlength="10" data-no-i18n placeholder="1001"></div>
+          <input id="no" inputmode="numeric" maxlength="10" data-no-i18n placeholder="الرقم الجامعي من سجلك"></div>
         <div class="field"><label>الرقم السري</label>
           <input id="pin" type="password" inputmode="numeric" maxlength="6" data-no-i18n placeholder="••••••"></div>
         <div id="err" class="form-error" style="display:none"></div>
@@ -60,6 +60,10 @@ function renderLogin() {
     try {
       const res = await rpc('student_login', { p_number: no, p_pin: pin });
       const r = Array.isArray(res) ? res[0] : res;
+      if (!r || !r.token) {
+        // الخادم يعيد سبب الفشل في status (قفل المحاولات يحتاج صفاً لا استثناءً)
+        throw new Error((r && r.status) || 'تعذّر الدخول. تحقق من الرقم والرقم السري.');
+      }
       localStorage.setItem(SKEY, r.token);
       localStorage.setItem(SKNOWN, r.full_name || '');
       renderRecord();
@@ -77,7 +81,10 @@ const BADGE = {
   no_sessions: '<span class="badge muted">لا محاضرات بعد</span>'
 };
 
-function pct(n) { return `${new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 1 }).format(Number(n || 0))}%`; }
+function pct(n) {
+  const num = new Intl.NumberFormat('ar-EG-u-nu-latn', { maximumFractionDigits: 1 }).format(Number(n || 0));
+  return `<span dir="ltr" style="unicode-bidi:isolate">${num}%</span>`;
+}
 
 async function renderRecord() {
   app.innerHTML = '<div class="empty">جارٍ التحميل…</div>';
@@ -103,7 +110,8 @@ function draw(rec) {
 
   const cards = courses.length ? courses.map((c) => {
     const p = Number(c.percent || 0);
-    const color = c.state === 'blocked' ? '#dc2626' : c.state === 'warning' ? '#f59e0b' : '#14b8a6';
+    // اللون يتبع حدود الغياب: حرمان، إنذار، طبيعي
+    const color = p >= Number(c.block || 25) ? '#dc2626' : p >= Number(c.warning || 10) ? '#c2760a' : '#0f9488';
     return `
       <div class="course-card">
         <div class="cc-top">

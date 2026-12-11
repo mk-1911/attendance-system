@@ -1,0 +1,35 @@
+PASS  1) CS201-1 = 8 held / 6 present / 2 absent / 25%  — held=8 pct=25.0 state=blocked
+PASS  2) unmoved when a third session opens  — held=8 pct=25.0
+PASS  3) mid-term enrollee counts only sessions since enrollment  — held=0 pct=0 state=no_sessions
+PASS  4) five failures stop that checkin token  — محاولات كثيرة خاطئة على هذا الرمز. امسح الرمز المعروض الآن م
+PASS  4b) correct PIN after five failures is refused and writes no row  — success=false rows 0->0 msg=محاولات كثيرة خاطئة على هذا الرمز. امسح 
+PASS  5) account not locked by checkin failures  — locked_until is null
+PASS  6) reset PIN lets a locked student in immediately  — attempts=0 token=yes
+PASS  7) no internal helper executable by anon/authenticated  — none
+PASS  8) null level/department keep existing values  — before={"department_id":2,"academic_level":2} after={"department_id":2,"academic_level":2}
+PASS  9) affairs search excludes a zero-session student  — rows=0
+PASS  HIS DATA SHAPE) October sessions, enrollment today, records exist = 8 held / 25%  — held=8 pct=25.0 state=blocked
+PASS  10) import sets a PIN that is returned and usable  — msg="تم — الرقم السري 120992" login=yes
+
+PASS  page 1 returns at most 50 rows  — rows=50 total=68
+PASS  students_total reports the full count, not the page  — total=68
+PASS  page 2 starts after 50 and keeps the same total  — rows=18 total=68
+PASS  no row appears on both pages
+PASS  affairs_students honours a big limit for export  — rows=68
+
+PASS  reports page 1 returns at most 50 students  — rows=50 total=94
+PASS  students_total is the whole set  — total=94
+PASS  page 2 continues and keeps the total  — rows=44 total=94
+PASS  no student repeats across pages
+PASS  warning count equals the whole set, not the page  — kpi=27 whole=27
+PASS  blocked count equals the whole set  — kpi=24 whole=24
+PASS  warn_list matches the count when under 100  — list=27 count=27
+PASS  export limit 500 returns everyone  — rows=94
+
+PASS  a section with no closed sessions has no rate (null)  — rate=null held=0
+PASS  summary rate ignores it  — before=96 after=96
+PASS  summary held unchanged  — held=40
+PASS  students page 1 returns at most 50  — rows=50 total=75
+PASS  total_rows is the whole set  — total=75
+PASS  page 2 continues with the same total  — rows=25 total=75
+PASS  no student repeats across pages

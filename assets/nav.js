@@ -49,13 +49,7 @@
     if (me.can_manage_settings) return 'settings';
     return 'teacher';
   }
-  function homeOf(me) {
-    const c = caps(me);
-    if (c.system) return './system.html';
-    if (c.affairs) return './affairs.html';
-    if (c.settings) return './settings.html';
-    return './staff.html';
-  }
+  const homeOf = homeFor;
   function canSee(me, page) {
     const p = PAGES[page];
     if (!p) return false;
@@ -120,5 +114,55 @@
       </div></div>`;
   }
 
-  window.NAV = { caps, roleOf, homeOf, canSee, render, deniedHtml, PAGES, NEED_LABEL };
+  /* ملاحظة هادئة تُعرض مرة واحدة في الصفحة التي يصل إليها الحساب */
+  function renderNote() {
+    let txt = '';
+    try { txt = sessionStorage.getItem('hudoori_role_note') || ''; sessionStorage.removeItem('hudoori_role_note'); } catch (e) {}
+    if (!txt) return;
+    const d = document.createElement('div');
+    d.className = 'role-note';
+    d.textContent = txt;
+    const bar = document.querySelector('.topbar');
+    if (bar && bar.parentNode) { d.style.margin = '18px 26px 0'; bar.parentNode.insertBefore(d, bar.nextSibling); return; }
+    const host = document.querySelector('.content') || document.querySelector('.main');
+    if (!host) return;
+    host.insertBefore(d, host.firstChild);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderNote);
+  else renderNote();
+
+
+  /* تركيب الهيكل: القائمة والمستخدم والدرج على الهاتف */
+  function mountShell(me, active) {
+    const root = document.getElementById('navRoot');
+    if (root) root.innerHTML = render(me, active, {});
+    const nm = document.getElementById('userName');
+    if (nm) nm.textContent = (me && me.full_name) || '—';
+    const ini = document.getElementById('userInitials');
+    if (ini) ini.textContent = initials((me && me.full_name) || '');
+    const role = document.getElementById('userRole');
+    if (role) role.textContent = roleOf(me) === 'system_admin' ? 'مدير النظام'
+      : roleOf(me) === 'affairs' ? 'شؤون الطلاب'
+      : roleOf(me) === 'settings' ? 'الهيكل الأكاديمي' : 'عضو هيئة تدريس';
+    const lo = document.getElementById('logoutBtn');
+    if (lo) lo.addEventListener('click', async () => {
+      try { await rpc('staff_logout', { p_token: getToken() }); } catch (e) {}
+      clearSession(); location.replace('./index.html');
+    });
+    const mb = document.getElementById('menuBtn');
+    const sb = document.getElementById('sidebar');
+    if (mb && sb) mb.addEventListener('click', () => {
+      sb.classList.add('open');
+      const sc = document.createElement('div');
+      sc.className = 'scrim';
+      sc.addEventListener('click', () => { sb.classList.remove('open'); sc.remove(); });
+      document.body.appendChild(sc);
+    });
+    if (sb) sb.querySelectorAll('a.nav-item').forEach((a) => a.addEventListener('click', () => {
+      sb.classList.remove('open');
+      const sc = document.querySelector('.scrim'); if (sc) sc.remove();
+    }));
+  }
+
+  window.NAV = { caps, roleOf, homeOf, canSee, render, deniedHtml, mountShell, PAGES, NEED_LABEL };
 })();

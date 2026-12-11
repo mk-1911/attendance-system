@@ -3,30 +3,28 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>حسابات النظام — نظام الحضور الجامعي</title>
+<title>Hudoori — حسابات النظام — نظام الحضور الجامعي</title>
 <meta name="robots" content="noindex, nofollow">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .admin-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line)}
-  .admin-row:last-child{border-bottom:0}
-  .admin-name{font-weight:800}
-  .admin-code{font-variant-numeric:tabular-nums;background:var(--navy);color:#fff;border-radius:8px;padding:3px 8px;font-size:12px;font-weight:800}
-  .sheet-box{background:#fff;border-radius:16px;max-width:520px;width:100%;padding:20px}
-  .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:80;padding:16px}
-</style>
+
 </head>
-<body>
+<body class="page-system">
 
 <div class="auth-wrap" id="loginState">
   <div class="auth-card">
     <div class="auth-logo">
       <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8-8 10-4.5-2-8-5-8-10V6z"/></svg>
     </div>
-    <h1>حسابات النظام</h1>
+    <div class="wordmark">Hudoori</div><div class="wordmark-sub">نظام الحضور الجامعي</div><h1>حسابات النظام</h1>
     <p class="sub">دخول مديري النظام فقط</p>
     <form id="loginForm" novalidate>
       <div class="field"><label for="staffCode">الرقم الوظيفي</label>
@@ -55,7 +53,7 @@
       <nav class="nav" id="navRoot"></nav>
       <div class="sidebar-foot">
         <div class="user-chip"><div class="avatar" id="userInitials">—</div>
-          <div style="min-width:0"><div class="user-name" id="userName">—</div><div class="user-role">مدير نظام</div></div></div>
+          <div class="u3f9f96"><div class="user-name" id="userName">—</div><div class="user-role">مدير نظام</div></div></div>
       </div>
     </aside>
     <div class="main">

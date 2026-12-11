@@ -3,9 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>بوابة هيئة التدريس — نظام الحضور الجامعي</title>
+<title>Hudoori — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
@@ -13,51 +18,139 @@
 <body>
 <div class="auth-wrap">
   <div class="auth-card">
-    <div class="auth-logo">
-      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M22 10 12 4 2 10l10 6 10-6Z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>
-      </svg>
+    <div class="auth-logo"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
+    <div class="wordmark">Hudoori</div><div class="wordmark-sub">نظام الحضور الجامعي</div>
+
+    <div class="login-tabs" role="tablist" aria-label="نوع الحساب">
+      <button type="button" class="login-tab active" id="tabTeacher" role="tab" aria-selected="true" data-tab="teacher">هيئة التدريس</button>
+      <button type="button" class="login-tab" id="tabAffairs" role="tab" aria-selected="false" data-tab="affairs">شؤون الطلاب</button>
     </div>
-    <h1>بوابة هيئة التدريس</h1>
-    <p class="sub">سجّل الدخول بالرقم الوظيفي وكلمة المرور لمتابعة مقرراتك وحضور طلابك</p>
+
+    <h1 id="loginTitle">بوابة هيئة التدريس</h1>
+    <p class="sub" id="loginSub">سجّل الدخول بالرقم الوظيفي وكلمة المرور لمتابعة مقرراتك وحضور طلابك</p>
+
+    <div class="form-error hidden ua7d7af" id="setupProblem">
+      <b>الإعداد غير مكتمل: لم يستجب الخادم لمخطط login.</b>
+      <div class="u9e3c4c">السببان المعتادان:</div>
+      <ol class="u48012e">
+        <li>المخطط <code>login</code> غير مكشوف: Supabase ← Project Settings ← API ← Exposed schemas، أضف <code>login</code> ثم احفظ.</li>
+        <li>الملف <code>config.js</code> يشير إلى مشروع آخر غير مشروعك (SUPABASE_URL أو المفتاح).</li>
+      </ol>
+      <div class="small ub654e0" data-detail></div>
+    </div>
 
     <form id="loginForm" novalidate>
       <div class="field">
-        <label for="staffCode">الرقم الوظيفي</label>
-        <input type="text" id="staffCode" inputmode="text" autocomplete="username" placeholder="مثال: S-1001" required>
+        <label for="staffCode" id="codeLabel">الرقم الوظيفي</label>
+        <input type="text" id="staffCode" inputmode="text" autocomplete="username" placeholder="مثال: S-0000" required>
       </div>
       <div class="field">
         <label for="password">كلمة المرور</label>
         <input type="password" id="password" autocomplete="current-password" placeholder="••••••••" required>
       </div>
+      <div id="loginNote" class="login-note hidden"></div>
       <div id="loginError" class="form-error hidden"></div>
       <button type="submit" class="btn block" id="loginBtn">دخول</button>
     </form>
 
-    <div class="auth-foot">
-      هذه البوابة لأعضاء هيئة التدريس فقط.<br>
-      الطلاب يسجّلون حضورهم من رابط المحاضرة (QR) الذي يعرضه أستاذ المادة.
+    <div class="auth-foot" id="loginFoot">
+      <div id="studentEntry">
+        <a href="./register.html">طالب جديد؟ سجّل بياناتك من هنا</a>
+      </div>
+      <div class="muted u9e3c4c" id="staffFootNote">لأعضاء هيئة التدريس وشؤون الطلاب. الحضور يُسجَّل من رابط المحاضرة (QR).</div>
     </div>
   </div>
 </div>
 
 <script src="./assets/app.js"></script>
 <script src="./assets/i18n.js"></script>
+<script src="./assets/nav.js"></script>
 <script>
 (function () {
-  const form = $('#loginForm'), btn = $('#loginBtn'), errBox = $('#loginError');
+  const form = $('#loginForm'), btn = $('#loginBtn'), errBox = $('#loginError'), noteBox = $('#loginNote');
+  const TAB_KEY = 'hudoori_login_tab';
 
-  // جلسة قائمة
-  if (getToken() && getStaff()) location.replace('./staff.html');
+  /* تبويبان على النموذج نفسه — الحسابان في جدول staff ونفس دالة الدخول */
+  const TABS = {
+    teacher: {
+      title: 'بوابة هيئة التدريس',
+      sub: 'سجّل الدخول بالرقم الوظيفي وكلمة المرور لمتابعة مقرراتك وحضور طلابك',
+      codeLabel: 'الرقم الوظيفي',
+      codePlaceholder: 'مثال: S-0000',
+      expected: './staff.html',
+      home: 'بوابة التدريس'
+    },
+    affairs: {
+      title: 'بوابة شؤون الطلاب',
+      sub: 'سجّل الدخول بحسابك الإداري لمتابعة الطلاب والإنذارات والتقارير',
+      codeLabel: 'الرقم الوظيفي',
+      codePlaceholder: 'مثال: A-0000',
+      expected: './affairs.html',
+      home: 'شؤون الطلاب'
+    }
+  };
+  let tab = 'teacher';
 
-  function showError(msg) {
-    errBox.textContent = msg;
-    errBox.classList.remove('hidden');
+  function applyTab(name, remember) {
+    tab = TABS[name] ? name : 'teacher';
+    const t = TABS[tab];
+    $('#loginTitle').textContent = t.title;
+    $('#loginSub').textContent = t.sub;
+    $('#codeLabel').textContent = t.codeLabel;
+    $('#staffCode').placeholder = t.codePlaceholder;
+    document.querySelectorAll('.login-tab').forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    noteBox.classList.add('hidden');
+    if (remember) { try { localStorage.setItem(TAB_KEY, tab); } catch (e) {} }
   }
+
+  document.querySelectorAll('.login-tab').forEach((b) => {
+    b.addEventListener('click', () => { applyTab(b.dataset.tab, true); $('#staffCode').focus(); });
+  });
+
+  let saved = 'teacher';
+  try { saved = localStorage.getItem(TAB_KEY) || 'teacher'; } catch (e) {}
+  applyTab(saved, false);
+
+  function showError(msg) { errBox.textContent = msg; errBox.classList.remove('hidden'); }
+  function showNote(msg) { noteBox.textContent = msg; noteBox.classList.remove('hidden'); }
+
+  /* بلا أي جلسة سابقة فقط يظهر مدخل تسجيل الطالب الجديد */
+  const studentTok = localStorage.getItem('uni_student_token');
+  if (getToken() || studentTok) { $('#studentEntry').classList.add('hidden'); }
+
+  /* جلسة قائمة: الوجهة حسب الدور الفعلي لا حسب التبويب */
+  const existing = getToken();
+  if (existing) {
+    rpc('staff_me', { p_token: existing })
+      .then((rows) => { const me = rows && rows[0]; if (me) location.replace(homeFor(me)); else clearSession(); })
+      .catch(() => clearSession());
+  }
+
+  /* فحص الإعداد قبل السماح بأي محاولة دخول:
+     لو لم يكن مخطط login مكشوفاً أو كان المشروع خطأ، تظهر شاشة تشرح السبب
+     بدل نموذج دخول يرفض كل شيء بصمت. */
+  const probe = document.getElementById('setupProblem');
+  rpc('staff_me', { p_token: 'probe' }).then(() => {}).catch((err) => {
+    const code = (err && (err.code || '')) + '';
+    const msg = ((err && err.message) || '') + '';
+    const schemaIssue = code === 'PGRST106' || code === 'PGRST202' ||
+      /schema|does not exist|not found|Could not find the function/i.test(msg);
+    if (!schemaIssue) return;
+    if (probe) {
+      probe.classList.remove('hidden');
+      const detail = probe.querySelector('[data-detail]');
+      if (detail) detail.textContent = `${code || '—'} · ${msg}`;
+    }
+    form.querySelectorAll('input,button').forEach((el) => { el.disabled = true; });
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    errBox.classList.add('hidden');
+    errBox.classList.add('hidden'); noteBox.classList.add('hidden');
     const code = $('#staffCode').value.trim();
     const pass = $('#password').value;
     if (!code || !pass) return showError('أدخل الرقم الوظيفي وكلمة المرور.');
@@ -72,7 +165,24 @@
         academic_title: r.academic_title, department_ar: r.department_ar,
         must_change_password: r.must_change_password
       });
-      location.replace(r.must_change_password ? './password.html' : './staff.html');
+      if (r.must_change_password) { location.replace('./password.html'); return; }
+
+      const meRows = await rpc('staff_me', { p_token: r.token });
+      const me = meRows && meRows[0];
+      if (!me) throw new Error('تعذّر تحميل بيانات الحساب. حاول مرة أخرى.');
+      saveSession(r.token, Object.assign(getStaff() || {}, {
+        is_system_admin: !!me.is_system_admin,
+        can_view_all_sections: !!me.can_view_all_sections,
+        can_manage_settings: !!me.can_manage_settings
+      }));
+      const dest = homeFor(me);
+      if (dest !== TABS[tab].expected) {
+        /* التبويب لا يقفل الحساب: ندخل ونوجّه حسب الدور، مع ملاحظة هادئة */
+        const msg = `دخلت بحسابك، ووُجّهت إلى ${dest === './affairs.html' ? 'بوابة شؤون الطلاب' : dest === './system.html' ? 'حسابات النظام' : dest === './settings.html' ? 'الهيكل الأكاديمي' : 'بوابة هيئة التدريس'} حسب صلاحية الحساب لا حسب التبويب المختار.`;
+        showNote(msg);
+        try { sessionStorage.setItem('hudoori_role_note', msg); } catch (e) {}
+      }
+      location.replace(dest);
     } catch (err) {
       showError(err.message);
     } finally {

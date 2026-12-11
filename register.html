@@ -3,47 +3,36 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>التسجيل في المقررات — نظام الحضور الجامعي</title>
+<title>Hudoori — التسجيل في المقررات — نظام الحضور الجامعي</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="./assets/logo/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./assets/logo/logo-32.png">
+<link rel="apple-touch-icon" href="./assets/logo/apple-touch-icon.png">
+<link rel="manifest" href="./site.webmanifest">
+<meta name="theme-color" content="#14b8a6">
 <link rel="stylesheet" href="./assets/theme.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./config.js"></script>
-<style>
-  .reg-wrap{max-width:720px;margin:0 auto;padding:28px 16px 60px}
-  .reg-head{display:flex;align-items:center;gap:12px;margin-bottom:18px}
-  .reg-title{font-weight:800;font-size:20px}
-  .reg-sub{color:#64748b;font-size:13px}
-  .course-group{border:1px solid #e2e8ee;border-radius:14px;padding:12px 14px;margin-bottom:12px;background:#fff}
-  .course-group h4{margin:0 0 8px;font-size:14px;font-weight:700}
-  .sec-opt{display:flex;align-items:center;gap:8px;padding:7px 0;font-size:13.5px;border-top:1px dashed #eef2f5}
-  .sec-opt:first-of-type{border-top:0}
-  .sec-opt input{width:17px;height:17px;accent-color:#14b8a6}
-  .pin-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  @media(max-width:520px){.pin-row{grid-template-columns:1fr}}
-  .done{text-align:center;padding:26px 18px}
-  .big-no{font-size:56px;font-weight:800;color:#0f766e;letter-spacing:2px;line-height:1.1;margin:6px 0 4px}
-  .copy-row{display:flex;gap:8px;justify-content:center;margin-top:10px}
-  .req{color:#b91c1c}
-  .field input,.field select{width:100%;box-sizing:border-box}
-</style>
+
 </head>
 <body>
-<div class="reg-wrap">
-  <div class="reg-head">
-    <div class="brand-mark">ح</div>
-    <div>
+<div class="reg-page">
+  <header class="reg-top">
+    <div class="brand-mark"><img src="./assets/logo/logo-64.png" alt="Hudoori"></div>
+    <div class="reg-top-text">
       <div class="reg-title">التسجيل في المقررات</div>
-      <div class="reg-sub">سجّل بياناتك واختر المقررات، وسيصدر لك رقم جامعي فوري.</div>
+      <div class="reg-sub">سجّل بياناتك واختر المقررات، وسيصدر لك رقم جامعي فوراً.</div>
     </div>
-  </div>
+    <a class="btn ghost sm reg-top-link" href="./student.html">لديك رقم؟ ادخل</a>
+  </header>
 
-  <div id="regBody" class="card card-pad">
+  <div id="regBody" class="card card-pad reg-card">
     <div class="empty">جارٍ التحميل…</div>
   </div>
 
-  <div class="auth-foot" style="margin-top:18px">
-    لديك رقم جامعي بالفعل؟ <a href="./student.html">ادخل إلى سجلك</a>
+  <div class="auth-foot reg-foot">
+    بياناتك محفوظة عند شؤون الطلاب. للتغيير راجعهم برقمك الجامعي.
   </div>
 </div>
 <script src="./assets/app.js"></script>

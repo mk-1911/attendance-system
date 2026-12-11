@@ -29,10 +29,10 @@ let OPTIONS = null;
 
 function err(msg) {
   const el = $('#err');
-  if (el) { el.textContent = msg; el.style.display = 'block'; }
+  if (el) { el.textContent = msg; el.classList.remove('hidden'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   toast(msg, 'err');
 }
-function hideErr() { const el = $('#err'); if (el) el.style.display = 'none'; }
+function hideErr() { const el = $('#err'); if (el) el.classList.add('hidden'); }
 
 async function load() {
   try {
@@ -55,38 +55,57 @@ async function load() {
       ${groups[code].items.map((s) => `
         <label class="sec-opt">
           <input type="checkbox" name="sec" value="${s.section_id}" data-no-i18n>
-          <span>شعبة ${s.section_no}${s.room ? ' — ' + escapeHtml(s.room) : ''}</span>
+          <span class="sec-name">شعبة ${s.section_no}</span>
+          ${s.room ? `<span class="sec-room">${escapeHtml(s.room)}</span>` : ''}
         </label>`).join('')}
     </div>`).join('');
 
   body.innerHTML = `
     <form id="regForm" novalidate>
-      <div class="grid cols-2">
-        <div class="field"><label>الاسم الكامل <span class="req">*</span></label>
-          <input id="name" autocomplete="name" maxlength="80" placeholder="مثال: محمد أحمد علي"></div>
-        <div class="field"><label>رقم الموبايل <span class="req">*</span></label>
-          <input id="phone" inputmode="tel" maxlength="11" placeholder="01xxxxxxxxx" data-no-i18n></div>
-        <div class="field"><label>العمر <span class="req">*</span></label>
-          <input id="age" inputmode="numeric" maxlength="2" placeholder="18" data-no-i18n></div>
-        <div class="field"><label>البريد الإلكتروني (اختياري)</label>
-          <input id="email" type="email" maxlength="80" placeholder="name@example.com" data-no-i18n></div>
-        <div class="field"><label>المحافظة <span class="req">*</span></label>
-          <select id="gov"><option value="">— اختر المحافظة —</option>
-            ${(OPTIONS.governorates || []).map((g) => `<option>${escapeHtml(g)}</option>`).join('')}
-          </select></div>
-        <div class="field"><label>الرقم السري (6 أرقام) <span class="req">*</span></label>
-          <input id="pin" inputmode="numeric" maxlength="6" type="password" autocomplete="new-password" data-no-i18n></div>
-        <div class="field"><label>تأكيد الرقم السري <span class="req">*</span></label>
-          <input id="pin2" inputmode="numeric" maxlength="6" type="password" autocomplete="new-password" data-no-i18n></div>
+      <div class="sheet-group">
+        <div class="sheet-group-title">بياناتك الشخصية</div>
+        <div class="field"><label for="name">الاسم الكامل <span class="req">*</span></label>
+          <input id="name" autocomplete="name" maxlength="80" placeholder="مثال: محمد أحمد علي">
+          <div class="hint">الاسم الأول واسم العائلة كما في البطاقة</div></div>
+        <div class="grid cols-2">
+          <div class="field"><label for="phone">رقم الموبايل <span class="req">*</span></label>
+            <input id="phone" inputmode="tel" maxlength="11" placeholder="01xxxxxxxxx" data-no-i18n>
+            <div class="hint">11 رقماً، ويبدأ بـ ٠١٠ أو ٠١١ أو ٠١٢ أو ٠١٥</div></div>
+          <div class="field"><label for="age">العمر <span class="req">*</span></label>
+            <input id="age" inputmode="numeric" maxlength="2" placeholder="18" data-no-i18n>
+            <div class="hint">بين ١٥ و٨٠ سنة</div></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="field"><label for="gov">المحافظة <span class="req">*</span></label>
+            <select id="gov"><option value="">— اختر —</option>
+              ${(OPTIONS.governorates || []).map((g) => `<option>${escapeHtml(g)}</option>`).join('')}
+            </select></div>
+          <div class="field"><label for="email">البريد الإلكتروني</label>
+            <input id="email" type="email" maxlength="80" placeholder="اختياري" data-no-i18n></div>
+        </div>
       </div>
 
-      <div style="margin:18px 0 8px;font-weight:700;font-size:14px">المقررات <span class="req">*</span>
-        <span class="muted" style="font-weight:400">— ${escapeHtml(OPTIONS.term || '')}</span></div>
-      ${coursesHtml || '<div class="empty">لا توجد مقررات متاحة للتسجيل حالياً.</div>'}
+      <div class="sheet-group">
+        <div class="sheet-group-title">الرقم السري</div>
+        <div class="grid cols-2">
+          <div class="field"><label for="pin">الرقم السري (6 أرقام) <span class="req">*</span></label>
+            <input id="pin" inputmode="numeric" maxlength="6" type="password" autocomplete="new-password" data-no-i18n></div>
+          <div class="field"><label for="pin2">تأكيد الرقم السري <span class="req">*</span></label>
+            <input id="pin2" inputmode="numeric" maxlength="6" type="password" autocomplete="new-password" data-no-i18n>
+            <div class="hint">تستخدمه مع رقمك الجامعي لتسجيل الحضور</div></div>
+        </div>
+      </div>
 
-      <div id="err" class="form-error" style="display:none"></div>
-      <button class="btn" id="submitBtn" type="submit" style="margin-top:14px;width:100%">إتمام التسجيل</button>
-      <div class="muted" style="font-size:12px;margin-top:10px;text-align:center">
+      <div class="sheet-group">
+        <div class="sheet-group-title">المقررات <span class="req">*</span>
+          <span class="muted" style="font-weight:400"> — ${escapeHtml(OPTIONS.term || '')}</span></div>
+        <div class="hint" style="margin-bottom:8px">اختر مقرراً واحداً على الأقل</div>
+        ${coursesHtml || '<div class="empty"><div class="empty-ico">📚</div><div>لا توجد مقررات متاحة للتسجيل حالياً.</div></div>'}
+      </div>
+
+      <div id="err" class="form-error hidden"></div>
+      <div class="reg-actions"><button class="btn block" id="submitBtn" type="submit">إتمام التسجيل</button></div>
+      <div class="hint" style="text-align:center;margin-top:10px">
         بعد التسجيل استخدم رقمك الجامعي والرقم السري لتسجيل الحضور من رمز المحاضرة.
       </div>
     </form>`;
@@ -133,8 +152,8 @@ async function submit(ev) {
 function done(r) {
   body.innerHTML = `
     <div class="done">
-      <div style="font-size:30px">✓</div>
-      <div style="font-weight:800;font-size:18px;margin-top:6px">تم التسجيل بنجاح</div>
+      <div class="tick">✓</div>
+      <div style="font-weight:800;font-size:var(--fs-5)">تم التسجيل بنجاح</div>
       <div class="muted" style="margin-top:4px">${escapeHtml(r.full_name || '')}</div>
       <div class="big-no" id="myNo" data-no-i18n>${r.student_no}</div>
       <div class="muted">هذا رقمك الجامعي. احفظه، فهو رقم دخولك.</div>
@@ -142,7 +161,7 @@ function done(r) {
         <button class="btn sm" id="copyBtn" type="button">نسخ الرقم</button>
         <a class="btn ghost sm" href="./student.html">ادخل إلى سجلك</a>
       </div>
-      <div class="card card-pad" style="margin-top:18px;text-align:right">
+      <div class="card card-pad" style="margin-top:18px;text-align:right;box-shadow:none">
         <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">المقررات المسجّلة (${r.courses_count})</div>
         <div class="muted" style="font-size:13px">${escapeHtml(r.course_list || '')}</div>
       </div>

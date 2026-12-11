@@ -62,7 +62,7 @@ async function load() {
   try {
     stateS.admins = await rpc('system_admins', { p_token: stateS.token });
   } catch (e) {
-    content.innerHTML = `<div class="card card-pad" style="color:#b93a3a">${escapeHtml(e.message)}</div>`;
+    content.innerHTML = `<div class="card card-pad u3582a1">${escapeHtml(e.message)}</div>`;
     return;
   }
   render();
@@ -73,7 +73,7 @@ function render() {
   const rows = stateS.admins.map((a) => `
     <div class="admin-row">
       <span class="admin-code" dir="ltr">${escapeHtml(a.staff_code)}</span>
-      <div style="flex:1;min-width:180px">
+      <div class="u810bec">
         <div class="admin-name">${escapeHtml(a.full_name)}</div>
         <div class="t-sub">${a.last_login_at ? 'آخر دخول ' + fmtDate(a.last_login_at) + ' · ' + fmtTime(a.last_login_at) : 'لم يسجّل الدخول بعد'}</div>
       </div>
@@ -85,19 +85,19 @@ function render() {
     </div>`).join('');
 
   $('#content').innerHTML = `
-    <div class="card card-pad" style="margin-bottom:14px">
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+    <div class="card card-pad u617963">
+      <div class="ue4f0ba">
         <h2>حسابات مديري النظام</h2>
         <span class="badge teal">${fmtInt(stateS.admins.length)} حساب</span>
         <span class="badge ${active > 1 ? 'ok' : 'warn'}">${fmtInt(active)} فعّال</span>
       </div>
       <p class="small muted">هذان الحسابان لا يظهران في دليل الموظفين لأي حساب آخر، ولا يستطيع حساب شؤون الطلاب رؤيتهما أو تعديلهما أو تغيير كلمة مرورهما. لا يمكن إيقاف آخر حساب فعّال حتى لا يُقفل النظام.</p>
-      <div style="margin-top:10px">${rows}</div>
+      <div class="u5371db">${rows}</div>
     </div>
     <div class="card card-pad">
-      <h3 style="margin-bottom:6px">ماذا يُسجَّل؟</h3>
+      <h3 class="u2937bf">ماذا يُسجَّل؟</h3>
       <p class="small muted">كل إجراء من هذه الحسابات يظهر في سجل التدقيق موسوماً «مدير نظام»، بما في ذلك تغيير كلمة مرور أو تعطيل حساب.
-        <a href="./audit.html" style="font-weight:700">افتح سجل التدقيق ←</a></p>
+        <a href="./audit.html" class="u83e448">افتح سجل التدقيق ←</a></p>
     </div>`;
 
   $$('[data-rotate]').forEach((b) => b.addEventListener('click', () => rotateSheet(Number(b.dataset.rotate))));
@@ -111,12 +111,12 @@ function rotateSheet(staffId) {
   const root = $('#modalRoot');
   root.innerHTML = `<div class="modal-bg"><div class="sheet-box">
     <h3>تغيير كلمة مرور ${escapeHtml(a.full_name || '')}</h3>
-    <p class="small muted" style="margin-bottom:10px">10 أحرف على الأقل. كل جلسات هذا الحساب ستُغلق فوراً.</p>
+    <p class="small muted ua7409f">10 أحرف على الأقل. كل جلسات هذا الحساب ستُغلق فوراً.</p>
     <form id="rotForm">
       <div class="field"><label>كلمة المرور الجديدة</label><input type="password" id="np" autocomplete="new-password" required></div>
       <div class="field"><label>تأكيدها</label><input type="password" id="np2" autocomplete="new-password" required></div>
       <div id="rotErr" class="form-error hidden"></div>
-      <div style="display:flex;gap:8px;margin-top:12px">
+      <div class="u1d7326">
         <button class="btn" type="submit">حفظ</button>
         <button class="btn ghost" type="button" id="rotCancel">إلغاء</button>
       </div>
