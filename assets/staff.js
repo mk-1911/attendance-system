@@ -1,7 +1,7 @@
 /* ============================================================
    بوابة هيئة التدريس — التوجيه والعروض
    ============================================================ */
-const state = { token: '', staff: null, sections: [], view: 'dashboard', sectionId: null, sessionId: null, timer: null };
+const state = { qrTimer: null, token: '', staff: null, sections: [], view: 'dashboard', sectionId: null, sessionId: null, timer: null };
 const content = $('#content');
 const modalRoot = $('#modalRoot');
 
@@ -40,19 +40,33 @@ const SESSION_BADGE = {
   $('#userInitials').textContent = initials(state.staff.full_name) || '—';
   $('#todayPill').textContent = fmtDate(new Date());
 
-  $$('.nav-item').forEach((btn) => btn.addEventListener('click', () => {
-    closeSidebar();
-    show(btn.dataset.view);
-  }));
   $('#refreshBtn').addEventListener('click', () => show(state.view, true));
   $('#logoutBtn').addEventListener('click', logout);
   $('#menuBtn').addEventListener('click', openSidebar);
 
-  show('dashboard');
-  if (state.staff.must_change_password) {
-    toast('كلمة المرور الحالية مؤقتة. غيّرها من الإعدادات.', 'err');
-  }
+  // القائمة تُبنى من الجلسة لا من الصفحة
+  rpc('staff_me', { p_token: state.token }).then((rows) => {
+    state.me = rows && rows[0];
+    renderNav();
+    show('dashboard');
+    if (state.me && state.me.must_change_password) {
+      toast('كلمة المرور الحالية مؤقتة. غيّرها من الإعدادات.', 'err');
+    }
+  }).catch((err) => {
+    if (authFail(err)) return;
+    toast(err.message, 'err');
+  });
 })();
+
+function renderNav() {
+  const root = $('#navRoot');
+  if (!root) return;
+  root.innerHTML = NAV.render(state.me, state.view, { staffViews: true });
+  $$('.nav-item[data-view]', root).forEach((btn) => btn.addEventListener('click', () => {
+    closeSidebar();
+    show(btn.dataset.view);
+  }));
+}
 
 function openSidebar() {
   $('#sidebar').classList.add('open');
@@ -89,8 +103,15 @@ async function show(view, keepScroll) {
   const meta = META[view] || META.dashboard;
   $('#pageTitle').textContent = meta.title;
   $('#pageSub').textContent = meta.sub;
-  $$('.nav-item').forEach((b) => b.classList.toggle('active',
-    b.dataset.view === view || (view === 'section' && b.dataset.view === 'sections') || (view === 'session' && b.dataset.view === 'sessions')));
+  const navRoot = $('#navRoot');
+  if (navRoot) {
+    const activeView = view === 'section' ? 'sections' : view === 'session' ? 'sessions' : view;
+    navRoot.innerHTML = NAV.render(state.me, activeView, { staffViews: true });
+    $$('.nav-item[data-view]', navRoot).forEach((btn) => btn.addEventListener('click', () => {
+      closeSidebar();
+      show(btn.dataset.view);
+    }));
+  }
 
   content.innerHTML = loadingBlock();
   try {
@@ -404,8 +425,7 @@ async function renderSession(sessionId) {
   const s = info[0];
   const roster = await rpc('staff_session_roster', { p_token: state.token, p_session_id: Number(sessionId) });
 
-  const url = checkinUrl(s.qr_token);
-  const qr = qrDataUrl(url);
+  const qr = await liveQr(s.session_id);
 
   content.innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px">
@@ -415,12 +435,15 @@ async function renderSession(sessionId) {
 
     <div class="session-layout">
       <section class="card">
-        <div class="card-head"><h2>رمز الحضور</h2></div>
+        <div class="card-head"><h2>رمز الحضور الثابت</h2></div>
         <div class="qr-card">
-          <div class="qr-box">${qr ? `<img src="${qr}" alt="QR">` : '<div class="small muted" style="width:190px;text-align:center">تعذّر توليد الرمز</div>'}</div>
-          <div style="text-align:center">
-            <div class="small muted">امسح الرمز بكاميرا الهاتف لتسجيل الحضور</div>
-            <div class="qr-token">${escapeHtml(url)}</div>
+          <div class="qr-box" id="qrBox">${qr.img ? `<img src="${qr.img}" alt="QR">` : '<div class="small muted" style="width:190px;text-align:center">تعذّر توليد الرمز</div>'}</div>
+          <div style="text-align:center;width:100%">
+            <div class="small muted" id="qrHint">${qr.hint}</div>
+            <div class="qr-token" id="qrUrl">${escapeHtml(qr.url)}</div>
+          </div>
+          <div style="width:100%;height:6px;background:var(--line-2);border-radius:99px;overflow:hidden">
+            <div id="qrBar" style="height:100%;width:100%;background:var(--teal);transition:width .9s linear"></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin-top:4px">
             <div style="text-align:center;background:var(--ok-soft);border-radius:12px;padding:10px">
@@ -455,10 +478,11 @@ async function renderSession(sessionId) {
     </div>
   `;
 
-  $('#backSection').addEventListener('click', () => { state.sectionId = s.section_id; show('section'); });
+  $('#backSection').addEventListener('click', () => { stopQrLoop(); state.sectionId = s.section_id; show('section'); });
   bindMarkButtons(roster, Number(sessionId));
   if (s.status === 'open') {
-    $('#closeBtn').addEventListener('click', () => closeSession(Number(sessionId)));
+    startQrLoop(Number(sessionId));
+    $('#closeBtn').addEventListener('click', () => { stopQrLoop(); closeSession(Number(sessionId)); });
     $('#markAllBtn').addEventListener('click', () => markStudents(roster.filter((r) => r.status !== 'present').map((r) => r.student_id), 'present', Number(sessionId)));
     state.timer = setInterval(() => refreshSessionRows(Number(sessionId)), 12000);
   }
@@ -470,10 +494,8 @@ function sessionRow(r) {
     : r.status === 'absent' ? '<span class="badge bad">غائب</span>'
     : r.status === 'excused' ? '<span class="badge blue">بعذر</span>'
     : '<span class="badge muted">لم يسجّل</span>';
-  const gps = r.distance_m !== null && r.distance_m !== undefined
-    ? `<div class="t-sub">${fmtInt(Math.round(r.distance_m))} م من القاعة${r.source === 'gps' ? ' · GPS' : ''}</div>` : '';
   return `<tr data-student="${r.student_id}">
-    <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub">${fmtId(r.student_id)} · غياب ${fmtInt(r.absences)}/${fmtInt(r.sessions_held)} (${fmtPct(r.absence_percent)})</div>${gps}</td>
+    <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub">${fmtId(r.student_id)} · غياب ${fmtInt(r.absences)}/${fmtInt(r.sessions_held)} (${fmtPct(r.absence_percent)})</div></td>
     <td class="hide-sm">${percentCell({ absence_percent: r.absence_percent, state: Number(r.absence_percent) >= 25 ? 'blocked' : Number(r.absence_percent) >= 10 ? 'warning' : 'ok' })}</td>
     <td>${badge}</td>
     <td class="num small hide-sm">${r.checked_in_at ? fmtTime(r.checked_in_at) : '—'}</td>
@@ -526,9 +548,53 @@ async function closeSession(sessionId) {
   }
 }
 
+/* رابط الحضور ثابت: نفس الرمز يُطبع مرة واحدة ويُستخدم لكل المحاضرات */
 function checkinUrl(token) {
   const base = (typeof PUBLIC_SITE_URL === 'string' && PUBLIC_SITE_URL) ? PUBLIC_SITE_URL : (location.origin + '/');
-  return `${base.replace(/\/?$/, '/')}checkin.html?s=${token}`;
+  return `${base.replace(/\/?$/, '/')}checkin.html?t=${encodeURIComponent(token || '')}`;
+}
+
+/* رمز الحضور الحيّ: يُصدر من قاعدة البيانات ويُحدَّث كل نصف دقيقة */
+async function liveQr(sessionId) {
+  try {
+    const rows = await rpc('staff_session_token', { p_token: state.token, p_session_id: Number(sessionId) });
+    const r = rows && rows[0];
+    if (!r) return { img: '', hint: 'الرمز غير متاح', url: '' };
+    const url = checkinUrl(r.token);
+    return { img: qrDataUrl(url), url, hint: 'رمز حيّ — يتغيّر تلقائياً كل نصف دقيقة', seconds: Number(r.seconds_left) || 30 };
+  } catch (e) {
+    return { img: '', hint: e.message, url: '' };
+  }
+}
+
+function startQrLoop(sessionId) {
+  stopQrLoop();
+  const tick = async () => {
+    if (!document.getElementById('qrBox')) return stopQrLoop();
+    const q = await liveQr(sessionId);
+    const box = document.getElementById('qrBox');
+    if (!box) return stopQrLoop();
+    if (q.img) box.innerHTML = `<img src="${q.img}" alt="QR">`;
+    const hint = document.getElementById('qrHint');
+    const urlEl = document.getElementById('qrUrl');
+    if (hint) hint.textContent = q.hint;
+    if (urlEl && q.url) urlEl.textContent = q.url;
+    const bar = document.getElementById('qrBar');
+    if (bar && q.seconds) {
+      bar.style.transition = 'none';
+      bar.style.width = '100%';
+      requestAnimationFrame(() => {
+        bar.style.transition = `width ${Math.max(5, q.seconds)}s linear`;
+        bar.style.width = '0%';
+      });
+    }
+    state.qrTimer = setTimeout(tick, 3000);
+  };
+  tick();
+}
+
+function stopQrLoop() {
+  if (state.qrTimer) { clearTimeout(state.qrTimer); state.qrTimer = null; }
 }
 
 function qrDataUrl(text) {

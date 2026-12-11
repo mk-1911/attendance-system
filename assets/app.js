@@ -87,6 +87,9 @@ function initials(name) {
       case 'checkin.html': return './student.html';
       case 'register.html': return './student.html';
       case 'student.html': return './student.html';
+      case 'system.html': return './system.html';
+      case 'audit.html':
+      case 'analytics.html':
       case 'staff.html':
       case 'settings.html':
       case 'students.html':

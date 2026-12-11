@@ -23,10 +23,10 @@ I18N.extend({
 
 async function init() {
   if (!getToken()) { location.replace('./index.html'); return; }
-  try { ME = await rpc('staff_me', { p_token: getToken() }); }
+  try { const rows = await rpc('staff_me', { p_token: getToken() }); ME = rows && rows[0]; }
   catch (e) { clearSession(); location.replace('./index.html'); return; }
-  if (!ME || !(ME.can_manage_settings || ME.can_view_all_sections)) {
-    panel.innerHTML = '<div class="form-error">ليس لديك صلاحية تعديل الهيكل الأكاديمي.</div>';
+  if (!ME || !NAV.canSee(ME, 'settings')) {
+    document.body.innerHTML = NAV.deniedHtml(ME, 'settings');
     return;
   }
   $('#tabs').innerHTML = [['faculties', 'الكليات'], ['departments', 'الأقسام'], ['terms', 'الفصول الدراسية'],
@@ -60,11 +60,10 @@ function draw() {
     `<b>${escapeHtml(c.code)}</b>`, escapeHtml(c.name_ar),
     escapeHtml(((S.departments.find((d) => d.id === c.department_id) || {}).name_ar) || '—'),
     c.credit_hours, c.sections, stateBadge(c.is_active), actions('course', c.id, c.is_active)]));
-  if (TAB === 'sections') html += table(['الكود', 'المقرر', 'الفصل', 'القاعة', 'اليوم', 'الطلاب', 'المحاضرات', 'الموقع', 'الحالة', ''], S.sections.map((s) => [
+  if (TAB === 'sections') html += table(['الكود', 'المقرر', 'الفصل', 'القاعة', 'اليوم', 'الطلاب', 'المحاضرات', 'الحالة', ''], S.sections.map((s) => [
     `<b>${escapeHtml(s.code)}</b>`, escapeHtml(s.course_name), escapeHtml(s.term_name || ''),
     escapeHtml(s.room || '—'), dayName(s.day_of_week),
     s.students, s.sessions,
-    s.latitude ? `<span dir="ltr" data-no-i18n>${Number(s.latitude).toFixed(4)}, ${Number(s.longitude).toFixed(4)}</span> · ${s.radius_meters}م` : '<span class="muted">بدون</span>',
     stateBadge(s.is_active) + (s.open_sessions ? ' <span class="badge teal">مفتوحة</span>' : ''),
     actions('section', s.id, s.is_active)]));
   html += '</div>';
@@ -149,9 +148,6 @@ function openForm(entityRaw, id) {
         ${field('s_minutes', 'مدة المحاضرة (دقيقة)', r.session_minutes || 90, 'number', 'min="15" max="300"')}
         ${field('s_start', 'من', (r.starts_at || '').slice(0, 5), 'time')}
         ${field('s_end', 'إلى', (r.ends_at || '').slice(0, 5), 'time')}
-        ${field('s_lat', 'خط العرض', r.latitude, 'text', 'placeholder="31.0341"')}
-        ${field('s_lng', 'خط الطول', r.longitude, 'text', 'placeholder="30.4682"')}
-        ${field('s_radius', 'نطاق الحضور (م)', r.radius_meters || 150, 'number', 'min="20" max="5000"')}
         ${field('s_warn', 'حد الإنذار %', r.absence_limit_percent ?? 10, 'number', 'min="0" max="50" step="0.5"')}
         ${field('s_block', 'حد الحرمان %', r.max_absence_percent ?? 25, 'number', 'min="0" max="100" step="0.5"')}
       </div>
@@ -192,8 +188,7 @@ async function save(entityRaw, id) {
         p_token: getToken(), p_id: id, p_course_id: n('s_course'), p_term_id: n('s_term'),
         p_section_no: n('s_no') || 1, p_room: v('s_room') || null, p_day_of_week: n('s_day'),
         p_starts_at: v('s_start') || null, p_ends_at: v('s_end') || null,
-        p_session_minutes: n('s_minutes') || 90, p_latitude: n('s_lat'), p_longitude: n('s_lng'),
-        p_radius_meters: n('s_radius') || 150, p_absence_limit: n('s_warn') ?? 10,
+        p_session_minutes: n('s_minutes') || 90, p_absence_limit: n('s_warn') ?? 10,
         p_max_absence: n('s_block') ?? 25, p_is_active: true
       });
       const codes = v('s_staff').split(',').map((x) => x.trim()).filter(Boolean);

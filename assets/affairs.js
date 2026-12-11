@@ -26,9 +26,8 @@ $('#loginForm').addEventListener('submit', async (e) => {
     const r = rows[0];
     saveSession(r.token, { staff_id: r.staff_id, full_name: r.full_name, staff_code: r.staff_code,
       academic_title: r.academic_title, department_ar: r.department_ar });
+    if (r.must_change_password) { location.replace('./password.html'); return; }
     stateA.token = r.token; stateA.staff = getStaff();
-    // التحقق من صلاحية شؤون الطلاب
-    await rpc('affairs_overview', { p_token: r.token });
     enterApp();
   } catch (e2) {
     if (/صلاحية/.test(e2.message)) {
@@ -44,6 +43,11 @@ $('#loginForm').addEventListener('submit', async (e) => {
 });
 
 async function enterApp() {
+  const meRows = await rpc('staff_me', { p_token: stateA.token }).catch(() => null);
+  const me = meRows && meRows[0];
+  if (!me || !NAV.canSee(me, 'affairs')) return denied(me);
+  const nav = $('#navRoot');
+  if (nav) nav.innerHTML = NAV.render(me, 'affairs');
   $('#loginState').classList.add('hidden');
   $('#appState').classList.remove('hidden');
   const s = stateA.staff || {};
@@ -51,6 +55,12 @@ async function enterApp() {
   $('#userInitials').textContent = initials(s.full_name);
   $('#todayPill').textContent = fmtDate(new Date());
   await load();
+}
+
+function denied(me) {
+  $('#loginState').classList.add('hidden');
+  $('#appState').classList.add('hidden');
+  document.body.insertAdjacentHTML('beforeend', NAV.deniedHtml(me, 'affairs'));
 }
 
 $('#logoutBtn').addEventListener('click', async () => {
@@ -74,6 +84,18 @@ $$('.nav-item').forEach((b) => b.addEventListener('click', () => {
   load();
 }));
 $('#exportBtn').addEventListener('click', exportRows);
+
+/* ---------- استئناف جلسة قائمة ---------- */
+(async function resumeA() {
+  const t = getToken();
+  if (!t) return;
+  try {
+    const me = await rpc('staff_me', { p_token: t });
+    if (!me || !me[0]) return;
+    stateA.token = t; stateA.staff = getStaff();
+    enterApp();
+  } catch (e) { clearSession(); }
+})();
 
 /* ---------- البيانات ---------- */
 async function load() {

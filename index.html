@@ -72,7 +72,7 @@
         academic_title: r.academic_title, department_ar: r.department_ar,
         must_change_password: r.must_change_password
       });
-      location.replace('./staff.html');
+      location.replace(r.must_change_password ? './password.html' : './staff.html');
     } catch (err) {
       showError(err.message);
     } finally {

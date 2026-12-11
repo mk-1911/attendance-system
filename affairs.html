@@ -45,8 +45,9 @@
     <aside class="sidebar" id="sidebar">
       <div class="brand"><div class="brand-mark">ش</div>
         <div><div class="brand-name">شؤون الطلاب</div><div class="brand-sub">متابعة الغياب والإنذارات</div></div></div>
-      <nav class="nav">
-        <div class="nav-label">القائمة</div>
+      <nav class="nav" id="navRoot"></nav>
+      <div class="nav-label">تصفية</div>
+      <div class="nav" id="filterRoot">
         <button class="nav-item active" data-min="10">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
           الإنذارات (10%)
@@ -56,10 +57,10 @@
           المعرضون للحرمان (25%)
         </button>
         <button class="nav-item" data-min="0">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
           كل الطلاب
         </button>
-      </nav>
+      </div>
       <div class="sidebar-foot">
         <div class="user-chip"><div class="avatar" id="userInitials">—</div>
           <div style="min-width:0"><div class="user-name" id="userName">—</div><div class="user-role">شؤون الطلاب</div></div></div>
@@ -84,6 +85,7 @@
 
 <script src="./assets/app.js"></script>
 <script src="./assets/i18n.js"></script>
+<script src="./assets/nav.js"></script>
 <script src="./assets/affairs.js"></script>
 </body>
 </html>

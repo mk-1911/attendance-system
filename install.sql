@@ -60,6 +60,8 @@ create table if not exists login.staff (
   updated_at       timestamptz not null default now()
 );
 
+alter table login.staff add column if not exists is_system_admin boolean not null default false;
+
 create table if not exists login.staff_sessions (
   session_id   uuid primary key default gen_random_uuid(),
   staff_id     bigint not null references login.staff(staff_id) on delete cascade,
@@ -114,9 +116,6 @@ create table if not exists login.course_sections (
   day_of_week       smallint check (day_of_week between 0 and 6),  -- 0 الأحد
   starts_at         time,
   ends_at           time,
-  latitude          double precision,        -- موقع القاعة
-  longitude         double precision,
-  radius_meters     int not null default 150,
   absence_limit_percent  numeric(5,2) not null default 10,  -- حد الإنذار
   max_absence_percent    numeric(5,2) not null default 25,  -- حد الحرمان
   is_active         boolean not null default true,
@@ -150,13 +149,21 @@ create table if not exists login.class_sessions (
   topic           text,
   status          text not null default 'scheduled'
                   check (status in ('scheduled','open','closed','cancelled')),
-  qr_token        uuid not null default gen_random_uuid(),
   opened_at       timestamptz,
   closed_at       timestamptz,
   created_by_staff_id bigint references login.staff(staff_id),
   created_at      timestamptz not null default now(),
   unique (section_id, session_date, starts_at)
 );
+
+-- رموز الحضور قصيرة العمر: تُصدرها دالة، وتُتحقق في الخادم وحده
+create table if not exists login.session_tokens (
+  token      uuid primary key default gen_random_uuid(),
+  session_id bigint not null references login.class_sessions(session_id) on delete cascade,
+  issued_at  timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index if not exists session_tokens_session_idx on login.session_tokens(session_id, expires_at desc);
 
 create table if not exists login.attendance_records (
   record_id        bigint generated always as identity primary key,
@@ -168,10 +175,6 @@ create table if not exists login.attendance_records (
                    check (source in ('gps','qr','staff','manual')),
   marked_by_staff_id bigint references login.staff(staff_id),
   checked_in_at    timestamptz,
-  latitude         double precision,
-  longitude        double precision,
-  accuracy_m       double precision,
-  distance_m       double precision,
   device_note      text,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -189,6 +192,12 @@ create table if not exists login.audit_log (
   detail     jsonb,
   created_at timestamptz not null default now()
 );
+
+-- أعمدة سجل التدقيق (المرحلة 6): تُضاف هنا لتعمل دوال الدخول قبل ملف التدقيق
+alter table login.audit_log add column if not exists actor_label text;
+alter table login.audit_log add column if not exists actor_role  text;
+alter table login.audit_log add column if not exists before_data jsonb;
+alter table login.audit_log add column if not exists after_data  jsonb;
 
 create table if not exists login.settings (
   setting_key text primary key,
@@ -214,8 +223,8 @@ returns text language sql immutable as $$
   select encode(sha256(convert_to(coalesce(p_salt,'') || ':' || coalesce(p_secret,''), 'UTF8')), 'hex');
 $$;
 
--- يعيد staff_id لصاحب التوكن الصالح، وإلا يرفع خطأ
-create or replace function login.app_require_staff(p_token text)
+-- يعيد staff_id لصاحب التوكن الصالح، وإلا يرفع خطأ (بلا فحص تغيير كلمة المرور)
+create or replace function login.app_staff_from_token(p_token text)
 returns bigint language plpgsql security definer set search_path = login, public as $$
 declare v_staff bigint;
 begin
@@ -238,8 +247,30 @@ begin
   update staff_sessions set last_seen_at = now()
   where token_hash = app_hash_secret(p_token, 'staff-session');
 
+  -- من نفّذ العملية: يقرأه مشغّل سجل التدقيق
+  perform set_config('login.actor_kind', 'staff', true);
+  perform set_config('login.actor_id', v_staff::text, true);
+
   return v_staff;
 end $$;
+
+-- كل الاستخدام العادي: يمنع أي عمل قبل تغيير كلمة المرور المؤقتة
+create or replace function login.app_require_staff(p_token text)
+returns bigint language plpgsql security definer set search_path = login, public as $$
+declare v_staff bigint;
+begin
+  v_staff := app_staff_from_token(p_token);
+  if exists (select 1 from staff s where s.staff_id = v_staff and s.must_change_password) then
+    raise exception 'يجب تغيير كلمة المرور قبل استخدام النظام.' using errcode = '28000';
+  end if;
+  return v_staff;
+end $$;
+
+-- هل هذا الحساب مدير نظام؟
+create or replace function login.app_is_system_admin(p_staff_id bigint)
+returns boolean language sql stable security definer set search_path = login, public as $$
+  select coalesce((select s.is_system_admin and s.is_active from staff s where s.staff_id = p_staff_id), false);
+$$;
 
 create or replace function login.staff_login(p_code text, p_password text)
 returns table (token text, staff_id bigint, full_name text, staff_code text,
@@ -277,8 +308,15 @@ begin
   insert into staff_sessions(staff_id, token_hash, expires_at)
   values (v.staff_id, app_hash_secret(v_token, 'staff-session'), now() + interval '12 hours');
 
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id)
-  values ('staff', v.staff_id, 'login', 'staff', v.staff_id::text);
+  perform set_config('login.actor_kind', 'staff', true);
+  perform set_config('login.actor_id', v.staff_id::text, true);
+
+  insert into audit_log(actor_type, actor_id, actor_label, actor_role, action, entity, entity_id, detail)
+  values (case when v.is_system_admin then 'system_admin' else 'staff' end, v.staff_id,
+          v.full_name || ' (' || v.staff_code || ')',
+          case when v.is_system_admin then 'system_admin' else 'staff' end,
+          'login', 'staff', v.staff_id::text,
+          jsonb_build_object('code', v.staff_code));
 
   return query
     select v_token, v.staff_id, v.full_name, v.staff_code, v.academic_title,
@@ -298,7 +336,7 @@ create or replace function login.staff_change_password(p_token text, p_current t
 returns table (success boolean) language plpgsql security definer set search_path = login, public as $$
 declare v_staff bigint; v staff;
 begin
-  v_staff := app_require_staff(p_token);
+  v_staff := app_staff_from_token(p_token);
   select * into v from staff where staff_id = v_staff;
 
   if app_hash_secret(p_current, v.password_salt) <> v.password_hash then
@@ -315,9 +353,6 @@ begin
   update staff_sessions set revoked_at = now()
   where staff_id = v_staff and revoked_at is null
     and token_hash <> app_hash_secret(p_token, 'staff-session');
-
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id)
-  values ('staff', v_staff, 'change_password', 'staff', v_staff::text);
 
   return query select true;
 end $$;
@@ -340,12 +375,13 @@ begin
          (select count(*) from class_sessions s where s.section_id = cs.section_id and s.status in ('open','closed')),
          (select s.session_id from class_sessions s where s.section_id = cs.section_id and s.status = 'open'
             order by s.session_date desc limit 1),
-         st.role
+         coalesce(st.role, 'teacher')
   from course_sections cs
-  join section_staff st on st.section_id = cs.section_id and st.staff_id = v_staff
+  left join section_staff st on st.section_id = cs.section_id and st.staff_id = v_staff
   join courses c on c.course_id = cs.course_id
   join terms t on t.term_id = cs.term_id
   where cs.is_active
+    and (st.staff_id is not null or app_is_system_admin(v_staff))
   order by c.course_code, cs.section_no;
 end $$;
 
@@ -390,7 +426,7 @@ declare v_staff bigint; v_limit numeric; v_max numeric;
 begin
   v_staff := app_require_staff(p_token);
 
-  if not exists (select 1 from section_staff where section_id = p_section_id and staff_id = v_staff) then
+  if not app_teaches(v_staff, p_section_id) then
     raise exception 'هذه الشعبة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -438,7 +474,7 @@ language plpgsql security definer set search_path = login, public as $$
 declare v_staff bigint;
 begin
   v_staff := app_require_staff(p_token);
-  if not exists (select 1 from section_staff where section_id = p_section_id and staff_id = v_staff) then
+  if not app_teaches(v_staff, p_section_id) then
     raise exception 'هذه الشعبة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -454,12 +490,12 @@ end $$;
 
 create or replace function login.staff_open_session(p_token text, p_section_id bigint,
                                               p_topic text default null, p_date date default null)
-returns table (session_id bigint, qr_token uuid, session_date date)
+returns table (session_id bigint, session_date date)
 language plpgsql security definer set search_path = login, public as $$
-declare v_staff bigint; v_id bigint; v_qr uuid; v_date date;
+declare v_staff bigint; v_id bigint; v_date date;
 begin
   v_staff := app_require_staff(p_token);
-  if not exists (select 1 from section_staff where section_id = p_section_id and staff_id = v_staff) then
+  if not app_teaches(v_staff, p_section_id) then
     raise exception 'هذه الشعبة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -472,18 +508,14 @@ begin
   if v_id is null then
     insert into class_sessions(section_id, session_date, topic, status, opened_at, created_by_staff_id)
     values (p_section_id, v_date, p_topic, 'open', now(), v_staff)
-    returning class_sessions.session_id, class_sessions.qr_token into v_id, v_qr;
+    returning class_sessions.session_id into v_id;
   else
     update class_sessions set status = 'open', opened_at = coalesce(opened_at, now()),
            topic = coalesce(p_topic, topic)
-    where class_sessions.session_id = v_id
-    returning class_sessions.qr_token into v_qr;
+    where class_sessions.session_id = v_id;
   end if;
 
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id)
-  values ('staff', v_staff, 'open_session', 'class_session', v_id::text);
-
-  return query select v_id, v_qr, v_date;
+  return query select v_id, v_date;
 end $$;
 
 create or replace function login.staff_close_session(p_token text, p_session_id bigint)
@@ -495,7 +527,7 @@ begin
 
   select s.section_id into v_section from class_sessions s where s.session_id = p_session_id;
   if v_section is null then raise exception 'المحاضرة غير موجودة'; end if;
-  if not exists (select 1 from section_staff where section_id = v_section and staff_id = v_staff) then
+  if not app_teaches(v_staff, v_section) then
     raise exception 'هذه المحاضرة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -512,16 +544,13 @@ begin
                     where a.session_id = p_session_id and a.student_id = e.student_id)
   on conflict (session_id, student_id) do nothing;
 
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id)
-  values ('staff', v_staff, 'close_session', 'class_session', p_session_id::text);
-
   return query select true, v_time;
 end $$;
 
 create or replace function login.staff_session(p_token text, p_session_id bigint)
 returns table (session_id bigint, section_id bigint, course_code text, course_name text,
                section_no smallint, room text, session_date date, topic text, status text,
-               qr_token uuid, opened_at timestamptz, closed_at timestamptz,
+               opened_at timestamptz, closed_at timestamptz,
                present_count bigint, absent_count bigint, total_count bigint)
 language plpgsql security definer set search_path = login, public as $$
 declare v_staff bigint;
@@ -530,7 +559,7 @@ begin
 
   return query
   select s.session_id, s.section_id, c.course_code, c.name_ar, cs.section_no, cs.room,
-         s.session_date, s.topic, s.status, s.qr_token, s.opened_at, s.closed_at,
+         s.session_date, s.topic, s.status, s.opened_at, s.closed_at,
          (select count(*) from attendance_records a where a.session_id = s.session_id and a.status in ('present','late')),
          (select count(*) from attendance_records a where a.session_id = s.session_id and a.status = 'absent'),
          (select count(*) from enrollments e where e.section_id = s.section_id and e.withdrawn_at is null)
@@ -543,7 +572,7 @@ end $$;
 
 create or replace function login.staff_session_roster(p_token text, p_session_id bigint)
 returns table (student_id bigint, full_name text, status text, checked_in_at timestamptz,
-               source text, distance_m double precision, accuracy_m double precision,
+               source text,
                absences bigint, sessions_held bigint, absence_percent numeric)
 language plpgsql security definer set search_path = login, public as $$
 declare v_staff bigint; v_section bigint;
@@ -552,7 +581,7 @@ begin
 
   select s.section_id into v_section from class_sessions s where s.session_id = p_session_id;
   if v_section is null then raise exception 'المحاضرة غير موجودة'; end if;
-  if not exists (select 1 from section_staff where section_id = v_section and staff_id = v_staff) then
+  if not app_teaches(v_staff, v_section) then
     raise exception 'هذه المحاضرة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -562,7 +591,7 @@ begin
     where cs.section_id = v_section and cs.status in ('open','closed')
   )
   select e.student_id, s.first_name || ' ' || s.last_name,
-         coalesce(a.status, 'none'), a.checked_in_at, a.source, a.distance_m, a.accuracy_m,
+         coalesce(a.status, 'none'), a.checked_in_at, a.source,
          (select count(*) from attendance_records ar join class_sessions cs on cs.session_id = ar.session_id
            where cs.section_id = v_section and ar.student_id = e.student_id and ar.status = 'absent'),
          (select n from held),
@@ -591,7 +620,7 @@ begin
 
   select s.section_id into v_section from class_sessions s where s.session_id = p_session_id;
   if v_section is null then raise exception 'المحاضرة غير موجودة'; end if;
-  if not exists (select 1 from section_staff where section_id = v_section and staff_id = v_staff) then
+  if not app_teaches(v_staff, v_section) then
     raise exception 'هذه المحاضرة ليست من مقرراتك' using errcode = '42501';
   end if;
 
@@ -609,10 +638,6 @@ begin
 
   get diagnostics v_n = row_count;
 
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id, detail)
-  values ('staff', v_staff, 'mark_' || p_status, 'class_session', p_session_id::text,
-          jsonb_build_object('students', p_student_ids, 'count', v_n));
-
   return query select v_n;
 end $$;
 
@@ -620,29 +645,14 @@ end $$;
 --  بوابة الطالب: تسجيل الحضور بالموقع الجغرافي (المرحلة 2)
 -- ============================================================
 
--- معلومات المحاضرة من رمز QR (بلا مصادقة، لا تكشف بيانات طلاب)
-create or replace function login.student_session_info(p_qr_token uuid)
-returns table (session_id bigint, course_code text, course_name text, section_no smallint,
-               room text, session_date date, status text)
-language plpgsql security definer set search_path = login, public as $$
-begin
-  return query
-  select s.session_id, c.course_code, c.name_ar, cs.section_no, cs.room, s.session_date, s.status
-  from class_sessions s
-  join course_sections cs on cs.section_id = s.section_id
-  join courses c on c.course_id = cs.course_id
-  where s.qr_token = p_qr_token;
-end $$;
-
-create or replace function login.student_checkin(p_code bigint, p_pin text, p_qr_token uuid,
-                                           p_latitude double precision, p_longitude double precision,
-                                           p_accuracy double precision)
+-- تسجيل الحضور: الرمز المعروض على شاشة الأستاذ هو المدخل، وهو يحدّد المحاضرة والشعبة.
+-- يُرفض الرمز المنتهي، ورموز محاضرة أخرى، ومن ليس مسجّلاً في الشعبة.
+create or replace function login.student_checkin(p_code bigint, p_pin text, p_token uuid)
 returns table (success boolean, message text, status text, course_name text, checked_in_at timestamptz)
 language plpgsql security definer set search_path = login, public as $$
 declare
   v_student students; v_session class_sessions; v_section course_sections;
-  v_course text; v_distance double precision; v_lat double precision; v_lng double precision;
-  v_max int; v_acc double precision; v_salt text;
+  v_course text; v_salt text; v_tok session_tokens;
 begin
   select * into v_student from students where student_id = p_code;
   if not found then
@@ -654,22 +664,27 @@ begin
     return;
   end if;
 
-  select * into v_session from class_sessions where qr_token = p_qr_token;
+  -- الرمز: موجود، ولم ينته (بسماحية 5 ثوانٍ للساعة)
+  select * into v_tok from session_tokens t where t.token = p_token;
   if not found then
-    return query select false, 'رمز المحاضرة غير صحيح.', null::text, null::text, null::timestamptz;
+    return query select false, 'الرمز غير صالح. امسح الرمز المعروض الآن على شاشة المحاضرة.', null::text, null::text, null::timestamptz;
     return;
   end if;
-  if v_session.status <> 'open' then
-    return query select false, 'تسجيل الحضور لهذه المحاضرة مغلق.', null::text, null::text, null::timestamptz;
+  if v_tok.expires_at + interval '5 seconds' < now() then
+    return query select false, 'انتهت صلاحية الرمز. الرمز يتغيّر كل نصف دقيقة — امسح الرمز المعروض الآن.', null::text, null::text, null::timestamptz;
     return;
   end if;
 
-  select * into v_section from course_sections where section_id = v_session.section_id;
+  select * into v_session from class_sessions s where s.session_id = v_tok.session_id;
+  if not found then
+    return query select false, 'المحاضرة غير موجودة.', null::text, null::text, null::timestamptz;
+    return;
+  end if;
+  select * into v_section from course_sections cs where cs.section_id = v_session.section_id;
   select c.name_ar into v_course from courses c where c.course_id = v_section.course_id;
 
-  if not exists (select 1 from enrollments e
-                 where e.section_id = v_section.section_id and e.student_id = p_code and e.withdrawn_at is null) then
-    return query select false, 'أنت غير مسجّل في هذه المادة.', null::text, v_course, null::timestamptz;
+  if v_session.status <> 'open' then
+    return query select false, 'تسجيل الحضور لهذه المحاضرة مغلق.', null::text, v_course, null::timestamptz;
     return;
   end if;
 
@@ -690,39 +705,27 @@ begin
     return;
   end if;
 
-  -- المسافة عن القاعة
-  if v_section.latitude is not null and v_section.longitude is not null then
-    if p_latitude is null or p_longitude is null then
-      return query select false, 'لم نتمكن من قراءة موقعك. اسمح بالوصول للموقع وحاول مرة أخرى.', null::text, v_course, null::timestamptz;
-      return;
-    end if;
-    v_lat := radians(v_section.latitude); v_lng := radians(v_section.longitude);
-    v_distance := 2 * 6371000 * asin(sqrt(
-        power(sin((radians(p_latitude) - v_lat)/2), 2) +
-        cos(v_lat) * cos(radians(p_latitude)) * power(sin((radians(p_longitude) - v_lng)/2), 2)));
-    v_max := coalesce(v_section.radius_meters, 150);
-    v_acc := coalesce(p_accuracy, 0);
-    if v_distance > v_max then
-      return query select false,
-        'أنت خارج نطاق القاعة (' || round(v_distance)::text || ' م، والمسموح ' || v_max::text || ' م).',
-        null::text, v_course, null::timestamptz;
-      return;
-    end if;
-    if v_acc > 100 then
-      return query select false, 'دقة تحديد الموقع ضعيفة (' || round(v_acc)::text || ' م). أعد المحاولة في مكان مكشوف.',
-        null::text, v_course, null::timestamptz;
-      return;
-    end if;
+  -- مسجّل في الشعبة وغير منسحب
+  if not exists (select 1 from enrollments e
+                 where e.section_id = v_session.section_id and e.student_id = p_code and e.withdrawn_at is null) then
+    return query select false, 'أنت غير مسجّل في هذه المادة.', null::text, v_course, null::timestamptz;
+    return;
   end if;
 
-  insert into attendance_records(session_id, student_id, status, source, checked_in_at,
-                                 latitude, longitude, accuracy_m, distance_m)
-  values (v_session.session_id, p_code, 'present', 'gps', now(),
-          p_latitude, p_longitude, p_accuracy, v_distance)
-  on conflict (session_id, student_id) do update
-    set status = 'present', source = 'gps', checked_in_at = now(),
-        latitude = excluded.latitude, longitude = excluded.longitude,
-        accuracy_m = excluded.accuracy_m, distance_m = excluded.distance_m, updated_at = now();
+  -- سجل واحد لكل محاضرة
+  if exists (select 1 from attendance_records a
+             where a.session_id = v_session.session_id and a.student_id = p_code) then
+    return query select false, 'سجّلت حضورك في هذه المحاضرة بالفعل.', 'present'::text, v_course,
+      (select a.checked_in_at from attendance_records a
+        where a.session_id = v_session.session_id and a.student_id = p_code);
+    return;
+  end if;
+
+  perform set_config('login.actor_kind', 'student', true);
+  perform set_config('login.actor_id', p_code::text, true);
+
+  insert into attendance_records(session_id, student_id, status, source, checked_in_at)
+  values (v_session.session_id, p_code, 'present', 'qr', now());
 
   return query select true, 'تم تسجيل حضورك بنجاح.', 'present'::text, v_course, now();
 end $$;
@@ -753,7 +756,8 @@ declare t text;
 begin
   foreach t in array array['faculties','departments','terms','staff','staff_sessions',
                            'students','courses','course_sections','section_staff','enrollments',
-                           'class_sessions','attendance_records','audit_log','settings']
+                           'class_sessions','attendance_records','audit_log','settings',
+                           'session_tokens']
   loop
     execute format('alter table login.%I enable row level security', t);
     execute format('revoke all on table login.%I from anon, authenticated', t);
@@ -775,8 +779,7 @@ grant execute on function
   login.staff_session(text, bigint),
   login.staff_session_roster(text, bigint),
   login.staff_mark(text, bigint, bigint[], text),
-  login.student_session_info(uuid),
-  login.student_checkin(bigint, text, uuid, double precision, double precision, double precision)
+  login.student_checkin(bigint, text, uuid)
 to anon, authenticated;
 
 revoke execute on function login.app_set_staff_password(text, text) from public, anon, authenticated;
@@ -805,7 +808,7 @@ returns bigint language plpgsql security definer set search_path = login, public
 declare v bigint;
 begin
   v := app_require_staff(p_token);
-  if not exists (select 1 from staff s where s.staff_id = v and s.can_view_all_sections) then
+  if not exists (select 1 from staff s where s.staff_id = v and (s.can_view_all_sections or s.is_system_admin)) then
     raise exception 'هذا الحساب ليس لديه صلاحية شؤون الطلاب.' using errcode = '42501';
   end if;
   return v;
@@ -972,22 +975,29 @@ create or replace function login.app_audit(p_actor_type text, p_actor_id bigint,
                                            p_action text, p_entity text, p_entity_id text,
                                            p_detail jsonb default null)
 returns void language sql security definer set search_path = login, public as $$
-  insert into audit_log(actor_type, actor_id, action, entity, entity_id, detail)
-  values (p_actor_type, p_actor_id, p_action, p_entity, p_entity_id, p_detail);
+  insert into audit_log(actor_type, actor_id, actor_label, actor_role, action, entity, entity_id, detail)
+  values (p_actor_type, p_actor_id,
+          case when p_actor_type = 'staff' then
+                 (select s.full_name || ' (' || s.staff_code || ')' from staff s where s.staff_id = p_actor_id)
+               when p_actor_type = 'student' then
+                 (select st.first_name || ' ' || st.last_name from students st where st.student_id = p_actor_id)
+               else p_actor_type end,
+          p_actor_type, p_action, p_entity, p_entity_id, p_detail);
 $$;
 
 -- من أنا: صلاحيات الحساب الحالي (تستخدمها الواجهة لإظهار الأقسام)
 create or replace function login.staff_me(p_token text)
 returns table (staff_id bigint, staff_code text, full_name text, academic_title text,
                department_ar text, can_view_all_sections boolean, can_manage_settings boolean,
-               must_change_password boolean)
+               must_change_password boolean, is_system_admin boolean)
 language plpgsql security definer set search_path = login, public as $$
 declare v bigint;
 begin
-  v := app_require_staff(p_token);
+  v := app_staff_from_token(p_token);
   return query
   select s.staff_id, s.staff_code, s.full_name, s.academic_title, d.name_ar,
-         s.can_view_all_sections, s.can_manage_settings, s.must_change_password
+         s.can_view_all_sections, s.can_manage_settings, s.must_change_password,
+         s.is_system_admin
   from staff s left join departments d on d.department_id = s.department_id
   where s.staff_id = v;
 end $$;
@@ -997,7 +1007,7 @@ returns bigint language plpgsql security definer set search_path = login, public
 declare v bigint;
 begin
   v := app_require_staff(p_token);
-  if not exists (select 1 from staff s where s.staff_id = v and (s.can_manage_settings or s.can_view_all_sections)) then
+  if not exists (select 1 from staff s where s.staff_id = v and (s.can_manage_settings or s.can_view_all_sections or s.is_system_admin)) then
     raise exception 'هذا الحساب ليس لديه صلاحية تعديل الهيكل الأكاديمي.' using errcode = '42501';
   end if;
   return v;
@@ -1024,7 +1034,7 @@ begin
         'id', d.department_id, 'faculty_id', d.faculty_id, 'code', d.code,
         'name_ar', d.name_ar, 'name_en', d.name_en, 'is_active', d.is_active,
         'courses', (select count(*) from courses c where c.department_id = d.department_id),
-        'staff', (select count(*) from staff s where s.department_id = d.department_id))
+        'staff', (select count(*) from staff s where s.department_id = d.department_id and not s.is_system_admin))
       order by d.code) from departments d), '[]'::jsonb),
     'terms', coalesce((select jsonb_agg(jsonb_build_object(
         'id', t.term_id, 'code', t.code, 'name_ar', t.name_ar,
@@ -1043,7 +1053,6 @@ begin
         'section_no', cs.section_no, 'code', c.course_code || '-' || cs.section_no,
         'room', cs.room, 'day_of_week', cs.day_of_week,
         'starts_at', cs.starts_at, 'ends_at', cs.ends_at, 'session_minutes', cs.session_minutes,
-        'latitude', cs.latitude, 'longitude', cs.longitude, 'radius_meters', cs.radius_meters,
         'absence_limit_percent', cs.absence_limit_percent, 'max_absence_percent', cs.max_absence_percent,
         'is_active', cs.is_active,
         'students', (select count(*) from enrollments e where e.section_id = cs.section_id and e.withdrawn_at is null),
@@ -1078,8 +1087,6 @@ begin
     where faculty_id = p_id returning faculty_id into v_id;
     if v_id is null then raise exception 'الكلية غير موجودة.'; end if;
   end if;
-  perform app_audit('staff', v, case when p_id is null then 'faculty_create' else 'faculty_update' end,
-                    'faculties', v_id::text, jsonb_build_object('code', c));
   return v_id;
 exception when unique_violation then
   raise exception 'كود الكلية مستخدم بالفعل.';
@@ -1105,7 +1112,6 @@ begin
     where department_id = p_id returning department_id into v_id;
     if v_id is null then raise exception 'القسم غير موجود.'; end if;
   end if;
-  perform app_audit('staff', v, 'department_save', 'departments', v_id::text, jsonb_build_object('code', c));
   return v_id;
 exception when unique_violation then
   raise exception 'كود القسم مستخدم بالفعل.';
@@ -1132,7 +1138,6 @@ begin
     where term_id = p_id returning term_id into v_id;
     if v_id is null then raise exception 'الفصل الدراسي غير موجود.'; end if;
   end if;
-  perform app_audit('staff', v, 'term_save', 'terms', v_id::text, jsonb_build_object('code', c));
   return v_id;
 exception when unique_violation then
   raise exception 'كود الفصل الدراسي مستخدم بالفعل.';
@@ -1163,7 +1168,6 @@ begin
     where course_id = p_id returning course_id into v_id;
     if v_id is null then raise exception 'المقرر غير موجود.'; end if;
   end if;
-  perform app_audit('staff', v, 'course_save', 'courses', v_id::text, jsonb_build_object('code', c));
   return v_id;
 exception when unique_violation then
   raise exception 'كود المقرر مستخدم بالفعل.';
@@ -1172,8 +1176,7 @@ end $$;
 create or replace function login.admin_save_section(p_token text, p_id bigint, p_course_id bigint,
         p_term_id bigint, p_section_no smallint, p_room text default null,
         p_day_of_week smallint default null, p_starts_at time default null, p_ends_at time default null,
-        p_session_minutes int default 90, p_latitude double precision default null,
-        p_longitude double precision default null, p_radius_meters int default 150,
+        p_session_minutes int default 90,
         p_absence_limit numeric default 10, p_max_absence numeric default 25,
         p_is_active boolean default true)
 returns bigint language plpgsql security definer set search_path = login, public as $$
@@ -1185,35 +1188,26 @@ begin
   if coalesce(p_section_no,1) not between 1 and 99 then raise exception 'رقم الشعبة يجب أن يكون بين 1 و99.'; end if;
   if p_day_of_week is not null and p_day_of_week not between 0 and 6 then raise exception 'يوم الأسبوع غير صحيح.'; end if;
   if coalesce(p_session_minutes,90) not between 15 and 300 then raise exception 'مدة المحاضرة يجب أن تكون بين 15 و300 دقيقة.'; end if;
-  if coalesce(p_radius_meters,150) not between 20 and 5000 then raise exception 'نطاق الحضور يجب أن يكون بين 20 و5000 متر.'; end if;
-  if p_latitude is not null and p_latitude not between -90 and 90 then raise exception 'خط العرض غير صحيح.'; end if;
-  if p_longitude is not null and p_longitude not between -180 and 180 then raise exception 'خط الطول غير صحيح.'; end if;
-  if p_latitude is null and p_longitude is not null or p_latitude is not null and p_longitude is null then
-    raise exception 'أدخل الإحداثيات كاملة (خط العرض وخط الطول) أو اتركهما فارغين.';
-  end if;
   if coalesce(p_absence_limit,10) < 0 or coalesce(p_max_absence,25) < 0 then raise exception 'حدود الغياب لا تكون سالبة.'; end if;
   if coalesce(p_max_absence,25) <= coalesce(p_absence_limit,10) then
     raise exception 'حد الحرمان يجب أن يكون أكبر من حد الإنذار.';
   end if;
   if p_id is null then
     insert into course_sections(course_id, term_id, section_no, room, day_of_week, starts_at, ends_at,
-      session_minutes, latitude, longitude, radius_meters, absence_limit_percent, max_absence_percent, is_active)
+      session_minutes, absence_limit_percent, max_absence_percent, is_active)
     values (p_course_id, p_term_id, coalesce(p_section_no,1), nullif(trim(coalesce(p_room,'')),''),
-      p_day_of_week, p_starts_at, p_ends_at, coalesce(p_session_minutes,90), p_latitude, p_longitude,
-      coalesce(p_radius_meters,150), coalesce(p_absence_limit,10), coalesce(p_max_absence,25), coalesce(p_is_active,true))
+      p_day_of_week, p_starts_at, p_ends_at, coalesce(p_session_minutes,90),
+      coalesce(p_absence_limit,10), coalesce(p_max_absence,25), coalesce(p_is_active,true))
     returning section_id into v_id;
   else
     update course_sections set course_id = p_course_id, term_id = p_term_id, section_no = coalesce(p_section_no,1),
       room = nullif(trim(coalesce(p_room,'')),''), day_of_week = p_day_of_week,
       starts_at = p_starts_at, ends_at = p_ends_at, session_minutes = coalesce(p_session_minutes,90),
-      latitude = p_latitude, longitude = p_longitude, radius_meters = coalesce(p_radius_meters,150),
       absence_limit_percent = coalesce(p_absence_limit,10), max_absence_percent = coalesce(p_max_absence,25),
       is_active = coalesce(p_is_active,true)
     where section_id = p_id returning section_id into v_id;
     if v_id is null then raise exception 'الشعبة غير موجودة.'; end if;
   end if;
-  perform app_audit('staff', v, 'section_save', 'course_sections', v_id::text,
-                    jsonb_build_object('course_id', p_course_id, 'section_no', p_section_no));
   return v_id;
 exception when unique_violation then
   raise exception 'توجد شعبة بنفس الرقم لنفس المقرر في هذا الفصل.';
@@ -1244,11 +1238,21 @@ begin
       raise exception 'لا يمكن أرشفة شعبة فيها محاضرة مفتوحة. أغلق المحاضرة أولاً.';
     end if;
     update course_sections set is_active = p_active where section_id = p_id;
+  elsif e = 'staff' then
+    if not app_is_system_admin(v) then
+      raise exception 'تعديل حسابات مديري النظام من صلاحيات مدير النظام فقط.' using errcode = '42501';
+    end if;
+    if not exists (select 1 from staff where staff_id = p_id) then raise exception 'الحساب غير موجود.'; end if;
+    if not p_active and exists (select 1 from staff where staff_id = p_id and is_system_admin and is_active) then
+      if (select count(*) from staff where is_system_admin and is_active) <= 1 then
+        raise exception 'لا يمكن تعطيل آخر حساب مدير نظام فعّال، وإلا يُقفل النظام بلا مدير.';
+      end if;
+    end if;
+    update staff set is_active = p_active, updated_at = now() where staff_id = p_id;
   else
     raise exception 'نوع غير معروف للأرشفة: %', p_entity;
   end if;
 
-  perform app_audit('staff', v, case when p_active then 'restore' else 'archive' end, e || 's', p_id::text, null);
   return true;
 end $$;
 
@@ -1267,7 +1271,6 @@ begin
     on conflict (section_id, staff_id) do update set role = 'teacher';
     n := n + 1;
   end loop;
-  perform app_audit('staff', v, 'section_staff_set', 'section_staff', p_section_id::text, jsonb_build_object('staff', p_staff_codes));
   return n;
 end $$;
 -- ============================================================
@@ -1295,10 +1298,128 @@ $$;
 -- هل هذا العضو يدرّس هذه الشعبة؟
 create or replace function login.app_teaches(p_staff_id bigint, p_section_id bigint)
 returns boolean language sql stable security definer set search_path = login, public as $$
-  select exists (select 1 from section_staff where staff_id = p_staff_id and section_id = p_section_id);
+  select app_is_system_admin(p_staff_id)
+      or exists (select 1 from section_staff where staff_id = p_staff_id and section_id = p_section_id);
 $$;
 
 -- ---------- إدارة الطلاب ----------
+-- إصدار رمز الحضور للمحاضرة: يُعاد استخدام رمز صالح، ويُصدر غيره عند الانتهاء
+create or replace function login.staff_session_token(p_token text, p_session_id bigint)
+returns table (token uuid, expires_at timestamptz, seconds_left int)
+language plpgsql security definer set search_path = login, public as $$
+declare v_staff bigint; v_section bigint; v_row session_tokens; v_ttl int := 30;
+begin
+  v_staff := app_require_staff(p_token);
+  select s.section_id into v_section from class_sessions s where s.session_id = p_session_id;
+  if v_section is null then raise exception 'المحاضرة غير موجودة.'; end if;
+  if not app_teaches(v_staff, v_section) then
+    raise exception 'هذه المحاضرة ليست من مقرراتك' using errcode = '42501';
+  end if;
+  if not exists (select 1 from class_sessions s where s.session_id = p_session_id and s.status = 'open') then
+    raise exception 'المحاضرة مغلقة. افتحها ليظهر رمز الحضور.';
+  end if;
+
+  select * into v_row from session_tokens t
+  where t.session_id = p_session_id and t.expires_at > now() + interval '6 seconds'
+  order by t.expires_at desc limit 1;
+
+  if not found then
+    delete from session_tokens t2
+    where t2.session_id = p_session_id and t2.expires_at < now() - interval '10 minutes';
+    insert into session_tokens(session_id, issued_at, expires_at)
+    values (p_session_id, now(), now() + make_interval(secs => v_ttl))
+    returning * into v_row;
+  end if;
+
+  return query select v_row.token, v_row.expires_at,
+    greatest(0, ceil(extract(epoch from (v_row.expires_at - now()))))::int;
+end $$;
+
+-- ما يقوله الرمز للطالب: المادة والشعبة وحالة المحاضرة (بلا بيانات طلاب)
+create or replace function login.session_token_info(p_token uuid)
+returns table (section_id bigint, course_code text, course_name text, section_no smallint,
+               term_name text, room text, session_date date, session_open boolean, expired boolean)
+language sql stable security definer set search_path = login, public as $$
+  select cs.section_id, c.course_code, c.name_ar, cs.section_no, t.name_ar, cs.room,
+         s.session_date, (s.status = 'open'),
+         (tk.expires_at + interval '5 seconds' < now())
+  from session_tokens tk
+  join class_sessions s on s.session_id = tk.session_id
+  join course_sections cs on cs.section_id = s.section_id
+  join courses c on c.course_id = cs.course_id
+  join terms t on t.term_id = cs.term_id
+  where tk.token = p_token;
+$$;
+
+-- إصدار رمز الحضور للمحاضرة: يُعاد استخدام رمز صالح، ويُصدر غيره عند الانتهاء
+create or replace function login.staff_session_token(p_token text, p_session_id bigint)
+returns table (token uuid, expires_at timestamptz, seconds_left int)
+language plpgsql security definer set search_path = login, public as $$
+declare v_staff bigint; v_section bigint; v_row session_tokens; v_ttl int := 30;
+begin
+  v_staff := app_require_staff(p_token);
+  select s.section_id into v_section from class_sessions s where s.session_id = p_session_id;
+  if v_section is null then raise exception 'المحاضرة غير موجودة.'; end if;
+  if not app_teaches(v_staff, v_section) then
+    raise exception 'هذه المحاضرة ليست من مقرراتك' using errcode = '42501';
+  end if;
+  if not exists (select 1 from class_sessions s where s.session_id = p_session_id and s.status = 'open') then
+    raise exception 'المحاضرة مغلقة. افتحها ليظهر رمز الحضور.';
+  end if;
+
+  select * into v_row from session_tokens t
+  where t.session_id = p_session_id and t.expires_at > now() + interval '6 seconds'
+  order by t.expires_at desc limit 1;
+
+  if not found then
+    delete from session_tokens t2
+    where t2.session_id = p_session_id and t2.expires_at < now() - interval '10 minutes';
+    insert into session_tokens(session_id, issued_at, expires_at)
+    values (p_session_id, now(), now() + make_interval(secs => v_ttl))
+    returning * into v_row;
+  end if;
+
+  return query select v_row.token, v_row.expires_at,
+    greatest(0, ceil(extract(epoch from (v_row.expires_at - now()))))::int;
+end $$;
+
+-- ما يقوله الرمز للطالب: المادة والشعبة وحالة المحاضرة (بلا بيانات طلاب)
+create or replace function login.session_token_info(p_token uuid)
+returns table (section_id bigint, course_code text, course_name text, section_no smallint,
+               term_name text, room text, session_date date, session_open boolean, expired boolean)
+language sql stable security definer set search_path = login, public as $$
+  select cs.section_id, c.course_code, c.name_ar, cs.section_no, t.name_ar, cs.room,
+         s.session_date, (s.status = 'open'),
+         (tk.expires_at + interval '5 seconds' < now())
+  from session_tokens tk
+  join class_sessions s on s.session_id = tk.session_id
+  join course_sections cs on cs.section_id = s.section_id
+  join courses c on c.course_id = cs.course_id
+  join terms t on t.term_id = cs.term_id
+  where tk.token = p_token;
+$$;
+
+-- الشعب التي فيها محاضرة مفتوحة الآن — للبوابة العامة، بلا بيانات طلاب
+create or replace function login.public_open_sections()
+returns table (section_id bigint, course_code text, course_name text, section_no smallint,
+               term_name text, room text, session_date date, opened_at timestamptz)
+language sql stable security definer set search_path = login, public as $$
+  select cs.section_id, c.course_code, c.name_ar, cs.section_no, t.name_ar, cs.room,
+         s.session_date, s.opened_at
+  from course_sections cs
+  join courses c on c.course_id = cs.course_id
+  join terms t on t.term_id = cs.term_id
+  join lateral (
+    select s2.session_date, s2.opened_at
+    from class_sessions s2
+    where s2.section_id = cs.section_id and s2.status = 'open'
+    order by s2.session_date desc, s2.session_id desc
+    limit 1
+  ) s on true
+  where cs.is_active
+  order by c.course_code, cs.section_no;
+$$;
+
 create or replace function login.staff_students(p_token text, p_search text default null,
         p_status text default null, p_section_id bigint default null)
 returns table (student_id bigint, full_name text, phone text, email text, city text,
@@ -1308,7 +1429,7 @@ language plpgsql security definer set search_path = login, public as $$
 declare v bigint; v_all boolean;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
 
   return query
   select st.student_id, st.first_name || ' ' || st.last_name, st.phone, st.email, st.city,
@@ -1355,7 +1476,7 @@ returns bigint language plpgsql security definer set search_path = login, public
 declare v bigint; v_id bigint; v_all boolean; num text; fn text; ln text;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
   if not v_all then raise exception 'إدارة سجلات الطلاب متاحة لشؤون الطلاب فقط.' using errcode = '42501'; end if;
 
   fn := trim(coalesce(p_first,'')); ln := trim(coalesce(p_last,''));
@@ -1399,8 +1520,6 @@ begin
     on conflict (section_id, student_id) do update set withdrawn_at = null;
   end if;
 
-  perform app_audit('staff', v, case when p_student_id is null then 'student_create' else 'student_update' end,
-                    'students', v_id::text, jsonb_build_object('section_id', p_section_id));
   return v_id;
 exception
   when unique_violation then raise exception 'الرقم الجامعي أو الهاتف أو البريد مستخدم لطالب آخر.';
@@ -1412,7 +1531,7 @@ returns int language plpgsql security definer set search_path = login, public as
 declare v bigint; v_all boolean; sid bigint; n int := 0;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
   if not (v_all or app_teaches(v, p_section_id)) then
     raise exception 'هذه الشعبة ليست من مقرراتك.' using errcode = '42501';
   end if;
@@ -1429,8 +1548,6 @@ begin
     end if;
     n := n + 1;
   end loop;
-  perform app_audit('staff', v, 'enroll_' || coalesce(p_action,'enroll'), 'enrollments',
-                    p_section_id::text, jsonb_build_object('students', p_student_ids));
   return n;
 end $$;
 
@@ -1443,7 +1560,7 @@ declare
   num text; fn text; ln text; sec_code text; v_sec bigint; v_id bigint; ph text; em text; lvl smallint;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
   if not v_all then raise exception 'استيراد الطلاب متاح لشؤون الطلاب فقط.' using errcode = '42501'; end if;
   if jsonb_typeof(coalesce(p_rows,'null'::jsonb)) <> 'array' then raise exception 'لا توجد صفوف للاستيراد.'; end if;
   if jsonb_array_length(p_rows) > 1000 then raise exception 'الحد الأقصى 1000 صف في المرة.'; end if;
@@ -1552,6 +1669,9 @@ declare
   v_name text; v_first text; v_last text; v_phone text; v_email text; v_gov text;
   v_ids bigint[]; v_no bigint; v_salt text; v_open boolean; v_valid int; v_codes text; v_cnt int;
 begin
+  perform set_config('login.actor_kind', 'public', true);
+  perform set_config('login.actor_id', '', true);
+
   select (value)::text::boolean into v_open from settings where setting_key = 'registration_open';
   if coalesce(v_open, true) is not true then
     raise exception 'التسجيل متوقف حالياً. راجع شؤون الطلاب.';
@@ -1610,8 +1730,6 @@ begin
   on conflict (section_id, student_id) do update set withdrawn_at = null;
   get diagnostics v_cnt = row_count;
 
-  perform app_audit('student', v_no, 'self_register', 'students', v_no::text,
-                    jsonb_build_object('sections', v_ids));
 
   student_no := v_no;
   full_name := v_first || ' ' || v_last;
@@ -1653,7 +1771,7 @@ returns text language plpgsql security definer set search_path = login, public a
 declare v bigint; v_all boolean; v_sec bigint;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
 
   select e.section_id into v_sec
   from enrollments e join section_staff ss on ss.section_id = e.section_id
@@ -1666,7 +1784,6 @@ begin
 
   if p_action = 'ack' then
     update students set is_new = false, updated_at = now() where student_id = p_student_id;
-    perform app_audit('staff', v, 'new_student_ack', 'students', p_student_id::text, null);
     return 'تم تأكيد الاطلاع';
   elsif p_action = 'remove' then
     -- سحب التسجيل فقط: سجلات الحضور والغياب تبقى كما هي في قاعدة البيانات
@@ -1677,7 +1794,6 @@ begin
     if not exists (select 1 from enrollments e2 where e2.student_id = p_student_id and e2.withdrawn_at is null) then
       update students set is_active = false, deactivated_at = now() where student_id = p_student_id;
     end if;
-    perform app_audit('staff', v, 'new_student_remove', 'students', p_student_id::text, null);
     return 'تم سحب التسجيل، وسجل الحضور محفوظ';
   else
     raise exception 'إجراء غير معروف.';
@@ -1740,6 +1856,8 @@ begin
   if v is null then raise exception 'انتهت الجلسة. سجّل الدخول من جديد.' using errcode = '28000'; end if;
   update student_sessions set last_seen_at = now()
   where token_hash = app_hash_secret(p_token, 'student-session');
+  perform set_config('login.actor_kind', 'student', true);
+  perform set_config('login.actor_id', v::text, true);
   return v;
 end $$;
 
@@ -1801,7 +1919,7 @@ returns jsonb language plpgsql security definer set search_path = login, public 
 declare v bigint; v_all boolean;
 begin
   v := app_require_staff(p_token);
-  select s.can_view_all_sections into v_all from staff s where s.staff_id = v;
+  select (s.can_view_all_sections or s.is_system_admin) into v_all from staff s where s.staff_id = v;
 
   return jsonb_build_object(
     'terms', coalesce((select jsonb_agg(jsonb_build_object('id', t.term_id, 'code', t.code, 'name', t.name_ar,
@@ -1882,7 +2000,7 @@ grant execute on function
   login.admin_save_department(text, bigint, bigint, text, text, text, boolean),
   login.admin_save_term(text, bigint, text, text, date, date, boolean),
   login.admin_save_course(text, bigint, text, text, bigint, text, smallint, smallint, boolean),
-  login.admin_save_section(text, bigint, bigint, bigint, smallint, text, smallint, time, time, int, double precision, double precision, int, numeric, numeric, boolean),
+  login.admin_save_section(text, bigint, bigint, bigint, smallint, text, smallint, time, time, int, numeric, numeric, boolean),
   login.admin_archive(text, text, bigint, boolean),
   login.admin_section_staff(text, bigint, text[]),
   login.staff_students(text, text, text, bigint),
@@ -1894,6 +2012,8 @@ grant execute on function
   login.staff_report(text, bigint),
   login.public_registration_options(),
   login.public_register(text, bigint[], text, int, text, text, text),
+  login.staff_session_token(text, bigint),
+  login.session_token_info(uuid),
   login.student_login(text, text),
   login.student_logout(text),
   login.student_record(text),
@@ -1904,9 +2024,9 @@ to anon, authenticated;
 -- إصلاح: إعادة فتح محاضرة قائمة كانت تفشل بسبب التباس اسم session_id
 create or replace function login.staff_open_session(p_token text, p_section_id bigint,
                                               p_topic text default null, p_date date default null)
-returns table (session_id bigint, qr_token uuid, session_date date)
+returns table (session_id bigint, session_date date)
 language plpgsql security definer set search_path = login, public as $$
-declare v_staff bigint; v_id bigint; v_qr uuid; v_date date;
+declare v_staff bigint; v_id bigint; v_date date;
 begin
   v_staff := app_require_staff(p_token);
   if not app_teaches(v_staff, p_section_id) then
@@ -1919,15 +2039,13 @@ begin
   if v_id is null then
     insert into class_sessions(section_id, session_date, topic, status, opened_at, created_by_staff_id)
     values (p_section_id, v_date, p_topic, 'open', now(), v_staff)
-    returning class_sessions.session_id, class_sessions.qr_token into v_id, v_qr;
+    returning class_sessions.session_id into v_id;
   else
     update class_sessions set status = 'open', opened_at = coalesce(opened_at, now()),
            topic = coalesce(p_topic, topic)
-    where class_sessions.session_id = v_id
-    returning class_sessions.qr_token into v_qr;
+    where class_sessions.session_id = v_id;
   end if;
-  perform app_audit('staff', v_staff, 'open_session', 'class_session', v_id::text, null);
-  return query select v_id, v_qr, v_date;
+  return query select v_id, v_date;
 end $$;
 
 -- ---------- إنشاء طالب من شؤون الطلاب (نفس شكل التسجيل الذاتي) ----------
@@ -1983,7 +2101,6 @@ begin
   select x, v_no from unnest(v_ids) x
   on conflict (section_id, student_id) do update set withdrawn_at = null;
 
-  perform app_audit('staff', v, 'student_create', 'students', v_no::text, jsonb_build_object('sections', v_ids));
 
   student_no := v_no; course_list := v_codes;
   return next;
@@ -2008,7 +2125,6 @@ begin
   v_salt := replace(gen_random_uuid()::text, '-', '');
   update students set pin_salt = v_salt, pin_hash = app_hash_secret(p_new, v_salt), updated_at = now()
   where student_id = v;
-  perform app_audit('student', v, 'change_pin', 'students', v::text, null);
   return 'تم تغيير الرقم السري';
 end $$;
 
@@ -2069,17 +2185,17 @@ on conflict (course_code) do nothing;
 
 -- 6) الشعب (مع إحداثيات دمنهور ونصف قطر 40 متراً) --------------------
 insert into login.course_sections (course_id, term_id, section_no, room, day_of_week,
-                                   starts_at, ends_at, latitude, longitude,
-                                   radius_meters, absence_limit_percent, max_absence_percent, is_active)
+                                   starts_at, ends_at,
+                                   absence_limit_percent, max_absence_percent, is_active)
 select c.course_id, t.term_id, v.section_no, v.room, v.day_of_week,
-       v.starts_at::time, v.ends_at::time, v.latitude, v.longitude, 40, 10, 25, true
+       v.starts_at::time, v.ends_at::time, 10, 25, true
 from (values
   ('CS201',   1, 'قاعة 204', 1, '09:00', '10:30', 31.03410, 30.46820),
   ('CS201',   2, 'قاعة 205', 2, '11:00', '12:30', 31.03435, 30.46860),
   ('CS305',   1, 'قاعة 112', 3, '13:00', '14:30', 31.03390, 30.46795),
   ('MATH101', 1, 'مدرج 2',   4, '10:00', '11:30', 31.03460, 30.46890),
   ('CS305',   2, 'قاعة 113', 0, '08:30', '10:00', 31.03400, 30.46810)
-) as v(course_code, section_no, room, day_of_week, starts_at, ends_at, latitude, longitude)
+) as v(course_code, section_no, room, day_of_week, starts_at, ends_at)
 join login.courses c on c.course_code = v.course_code
 join login.terms t on t.code = '2026-FALL'
 on conflict (course_id, term_id, section_no) do nothing;
@@ -2210,6 +2326,701 @@ update login.attendance_records a
 set status = 'absent', checked_in_at = null, updated_at = now()
 from targets t
 where t.record_id = a.record_id;
+-- ============================================================
+--  المرحلة 6 (1/3): سجل التدقيق — إلحاقي فقط
+--  كل تعديل على البيانات الحسّاسة يُسجَّل تلقائياً من مشغّلات الجداول،
+--  ويُرفض أي تعديل أو حذف على صفوف السجل نفسه.
+-- ============================================================
+
+alter table login.audit_log add column if not exists actor_label text;
+alter table login.audit_log add column if not exists actor_role  text;
+alter table login.audit_log add column if not exists before_data jsonb;
+alter table login.audit_log add column if not exists after_data  jsonb;
+
+create index if not exists audit_log_at_idx     on login.audit_log(created_at desc);
+create index if not exists audit_log_entity_idx on login.audit_log(entity, entity_id);
+create index if not exists audit_log_actor_idx  on login.audit_log(actor_id);
+create index if not exists audit_log_action_idx on login.audit_log(action);
+
+-- ---------- منع التعديل والحذف (يُختبر مباشرة) ----------
+create or replace function login.app_audit_immutable()
+returns trigger language plpgsql as $$
+begin
+  raise exception 'سجل التدقيق للقراءة فقط: لا يمكن تعديل صف أو حذفه أو تفريغ الجدول.'
+    using errcode = '42501';
+end $$;
+
+drop trigger if exists audit_log_immutable on login.audit_log;
+create trigger audit_log_immutable
+  before update or delete on login.audit_log
+  for each row execute function login.app_audit_immutable();
+
+drop trigger if exists audit_log_no_truncate on login.audit_log;
+create trigger audit_log_no_truncate
+  before truncate on login.audit_log
+  for each statement execute function login.app_audit_immutable();
+
+revoke update, delete, truncate on login.audit_log from public, anon, authenticated;
+revoke insert on login.audit_log from public, anon, authenticated;
+
+-- ---------- من الذي نفّذ العملية ----------
+create or replace function login.app_actor_kind()
+returns text language sql stable as $$
+  select coalesce(nullif(current_setting('login.actor_kind', true), ''), 'system');
+$$;
+
+create or replace function login.app_actor_id()
+returns bigint language sql stable as $$
+  select nullif(current_setting('login.actor_id', true), '')::bigint;
+$$;
+
+-- إخفاء الحقول السرية من الصور المحفوظة
+create or replace function login.app_scrub(p jsonb)
+returns jsonb language sql immutable as $$
+  select case when p is null then null else
+    p - 'password_hash' - 'password_salt' - 'pin_hash' - 'pin_salt' - 'token_hash'
+  end;
+$$;
+
+-- ---------- مشغّل التدقيق العام ----------
+create or replace function login.app_audit_row()
+returns trigger language plpgsql security definer set search_path = login, public as $$
+declare
+  v_kind   text := coalesce(nullif(current_setting('login.actor_kind', true), ''), 'system');
+  v_id     bigint := nullif(current_setting('login.actor_id', true), '')::bigint;
+  v_type   text := v_kind;
+  v_role   text;
+  v_label  text;
+  v_before jsonb;
+  v_after  jsonb;
+  v_eid    text;
+  v_act    text;
+  v_o      jsonb;
+  v_n      jsonb;
+  v_pk     text := coalesce(TG_ARGV[0], 'id');
+  v_staff  staff;
+  v_stud   students;
+begin
+  if v_kind = 'staff' and v_id is not null then
+    select * into v_staff from staff where staff.staff_id = v_id;
+    if found then
+      v_label := v_staff.full_name || ' (' || v_staff.staff_code || ')';
+      if v_staff.is_system_admin then
+        v_role := 'system_admin'; v_type := 'system_admin';
+      elsif v_staff.can_manage_settings then v_role := 'settings';
+      elsif v_staff.can_view_all_sections then v_role := 'affairs';
+      else v_role := 'teacher';
+      end if;
+    end if;
+  elsif v_kind = 'student' and v_id is not null then
+    select * into v_stud from students where student_id = v_id;
+    if found then
+      v_label := v_stud.first_name || ' ' || v_stud.last_name || ' (' || v_stud.student_id || ')';
+      v_role := 'student';
+    end if;
+  elsif v_kind = 'public' then
+    v_label := 'تسجيل ذاتي من البوابة'; v_role := 'public'; v_type := 'public';
+  else
+    v_label := 'النظام (تثبيت أو بيانات أولية)'; v_role := 'system'; v_type := 'system';
+  end if;
+
+  -- تحديثات الدخول وحدها لا تُسجَّل
+  if TG_TABLE_NAME = 'staff' and TG_OP = 'UPDATE'
+     and (to_jsonb(OLD) - 'last_login_at' - 'failed_attempts' - 'locked_until' - 'updated_at')
+       = (to_jsonb(NEW) - 'last_login_at' - 'failed_attempts' - 'locked_until' - 'updated_at') then
+    return null;
+  end if;
+
+  v_o      := case when TG_OP in ('UPDATE','DELETE') then to_jsonb(OLD) end;
+  v_n      := case when TG_OP in ('INSERT','UPDATE') then to_jsonb(NEW) end;
+
+  v_before := app_scrub(v_o);
+  v_after  := app_scrub(v_n);
+  v_eid    := coalesce(v_n, v_o) ->> v_pk;
+
+  v_act := TG_TABLE_NAME || '.' || lower(TG_OP);
+
+  if TG_TABLE_NAME = 'staff' and TG_OP = 'UPDATE' and v_o->>'password_hash' is distinct from v_n->>'password_hash' then
+    v_act := 'staff.password_change';
+  elsif TG_TABLE_NAME = 'staff' and TG_OP = 'UPDATE' and v_o->>'is_system_admin' is distinct from v_n->>'is_system_admin' then
+    v_act := 'system_admin.set';
+  elsif TG_TABLE_NAME = 'staff' and TG_OP = 'UPDATE' and v_o->>'is_active' is distinct from v_n->>'is_active' then
+    v_act := case when (v_n->>'is_active')::boolean then 'staff.restore' else 'staff.deactivate' end;
+  elsif TG_TABLE_NAME = 'attendance_records' and TG_OP = 'UPDATE' and v_o->>'status' is distinct from v_n->>'status' then
+    v_act := 'attendance.correct';
+  elsif TG_TABLE_NAME = 'enrollments' and TG_OP = 'UPDATE'
+        and v_o->>'withdrawn_at' is null and v_n->>'withdrawn_at' is not null then
+    v_act := 'enrollment.withdraw';
+  elsif TG_TABLE_NAME = 'enrollments' and TG_OP = 'UPDATE'
+        and v_o->>'withdrawn_at' is not null and v_n->>'withdrawn_at' is null then
+    v_act := 'enrollment.restore';
+  elsif TG_TABLE_NAME = 'students' and TG_OP = 'UPDATE' and v_o->>'pin_hash' is distinct from v_n->>'pin_hash' then
+    v_act := 'student.pin_change';
+  elsif TG_TABLE_NAME = 'students' and TG_OP = 'UPDATE' and v_o->>'status' is distinct from v_n->>'status' then
+    v_act := 'student.status_change';
+  elsif TG_TABLE_NAME = 'class_sessions' and TG_OP = 'UPDATE' and v_o->>'status' is distinct from v_n->>'status' then
+    v_act := 'session.' || (v_n->>'status');
+  elsif TG_TABLE_NAME = 'settings' and TG_OP = 'UPDATE' then
+    v_act := 'settings.change';
+  end if;
+
+  insert into audit_log(actor_type, actor_id, actor_label, actor_role, action,
+                        entity, entity_id, before_data, after_data, detail)
+  values (v_type, v_id, v_label, v_role, v_act, TG_TABLE_NAME, v_eid, v_before, v_after,
+          jsonb_build_object('op', lower(TG_OP)));
+
+  return null;
+end $$;
+
+-- ---------- تركيب المشغّلات على الجداول التي تهم ----------
+do $$
+declare t text; pk text;
+begin
+  for t, pk in
+    select * from (values
+      ('faculties','faculty_id'), ('departments','department_id'), ('terms','term_id'),
+      ('courses','course_id'), ('course_sections','section_id'), ('section_staff','section_id'),
+      ('staff','staff_id'), ('students','student_id'), ('enrollments','enrollment_id'),
+      ('class_sessions','session_id'), ('attendance_records','record_id'), ('settings','setting_key')
+    ) as v(t, pk)
+  loop
+    execute format('drop trigger if exists audit_row on login.%I', t);
+    execute format('create trigger audit_row after insert or update or delete on login.%I
+                    for each row execute function login.app_audit_row(%L)', t, pk);
+  end loop;
+end $$;
+
+-- ---------- قراءة السجل: شؤون الطلاب والإعدادات ومدير النظام ----------
+create or replace function login.app_require_audit(p_token text)
+returns bigint language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_staff(p_token);
+  if not exists (select 1 from staff s where s.staff_id = v
+                 and (s.can_view_all_sections or s.can_manage_settings or s.is_system_admin)) then
+    raise exception 'هذا الحساب ليس لديه صلاحية الاطلاع على سجل التدقيق.' using errcode = '42501';
+  end if;
+  return v;
+end $$;
+
+create or replace function login.audit_list(p_token text, p_actor text default null,
+        p_entity text default null, p_action text default null,
+        p_from date default null, p_to date default null,
+        p_limit int default 200, p_offset int default 0)
+returns table (log_id bigint, at timestamptz, actor_type text, actor_role text, actor_label text,
+               action text, entity text, entity_id text,
+               before_data jsonb, after_data jsonb, detail jsonb, total bigint)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_audit(p_token);
+  return query
+  select a.log_id, a.created_at, a.actor_type, a.actor_role,
+         coalesce(a.actor_label, a.actor_type),
+         a.action, a.entity, a.entity_id, a.before_data, a.after_data, a.detail,
+         count(*) over ()
+  from audit_log a
+  where (p_actor is null or p_actor = '' or
+         a.actor_label ilike '%' || p_actor || '%' or
+         a.actor_id::text = trim(p_actor))
+    and (p_entity is null or p_entity = '' or a.entity = p_entity)
+    and (p_action is null or p_action = '' or a.action = p_action)
+    and (p_from is null or (a.created_at at time zone 'Africa/Cairo')::date >= p_from)
+    and (p_to   is null or (a.created_at at time zone 'Africa/Cairo')::date <= p_to)
+  order by a.log_id desc
+  limit greatest(1, least(coalesce(p_limit, 200), 5000))
+  offset greatest(0, coalesce(p_offset, 0));
+end $$;
+
+create or replace function login.audit_facets(p_token text)
+returns jsonb language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_audit(p_token);
+  return jsonb_build_object(
+    'actions', coalesce((select jsonb_agg(x.action order by x.action)
+      from (select distinct action from audit_log) x), '[]'::jsonb),
+    'entities', coalesce((select jsonb_agg(x.entity order by x.entity)
+      from (select distinct entity from audit_log where entity is not null) x), '[]'::jsonb),
+    'actors', coalesce((select jsonb_agg(x.actor_label order by x.actor_label)
+      from (select distinct actor_label from audit_log where actor_label is not null limit 300) x), '[]'::jsonb)
+  );
+end $$;
+
+grant execute on function
+  login.audit_list(text, text, text, text, date, date, int, int),
+  login.audit_facets(text)
+to anon, authenticated;
+revoke execute on function login.app_audit_immutable() from public, anon, authenticated;
+revoke execute on function login.app_audit_row() from public, anon, authenticated;
+-- ============================================================
+--  المرحلة 6 (2/3): حسابا مدير النظام (system admin)
+--  حسابان فقط، مخفيان عن كل الحسابات الأخرى، ولا يظهران في أي قائمة.
+-- ============================================================
+
+alter table login.staff add column if not exists is_system_admin boolean not null default false;
+create index if not exists staff_system_admin_idx on login.staff(is_system_admin) where is_system_admin;
+
+-- ---------- الحسابان (كلمات المرور تُغيَّر من لوحة مدير النظام) ----------
+do $$
+declare v_salt text; v_hash text;
+begin
+  if not exists (select 1 from login.staff where staff_code = 'X-9001') then
+    v_salt := replace(gen_random_uuid()::text, '-', '');
+    insert into login.staff(staff_code, full_name, academic_title, is_active, is_system_admin,
+                            can_view_all_sections, can_manage_settings,
+                            password_salt, password_hash, must_change_password)
+    values ('X-9001', 'مدير النظام — الحساب الأول', 'مدير النظام', true, true, true, true,
+            v_salt, login.app_hash_secret('Nile$Admin-9001', v_salt), true);
+  end if;
+  if not exists (select 1 from login.staff where staff_code = 'X-9002') then
+    v_salt := replace(gen_random_uuid()::text, '-', '');
+    insert into login.staff(staff_code, full_name, academic_title, is_active, is_system_admin,
+                            can_view_all_sections, can_manage_settings,
+                            password_salt, password_hash, must_change_password)
+    values ('X-9002', 'مدير النظام — الحساب الثاني', 'مدير النظام', true, true, true, true,
+            v_salt, login.app_hash_secret('Nile$Admin-9002', v_salt), true);
+  end if;
+end $$;
+
+-- ---------- قائمة مديري النظام: لمدير النظام وحده ----------
+create or replace function login.app_require_system_admin(p_token text)
+returns bigint language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_staff(p_token);
+  if not exists (select 1 from staff s where s.staff_id = v and s.is_system_admin and s.is_active) then
+    raise exception 'هذا الحساب ليس مدير نظام.' using errcode = '42501';
+  end if;
+  return v;
+end $$;
+
+create or replace function login.system_admins(p_token text)
+returns table (staff_id bigint, staff_code text, full_name text, is_active boolean,
+               last_login_at timestamptz, must_change_password boolean,
+               active_admins bigint)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_system_admin(p_token);
+  return query
+  select s.staff_id, s.staff_code, s.full_name, s.is_active, s.last_login_at,
+         s.must_change_password,
+         (select count(*) from staff x where x.is_system_admin and x.is_active)
+  from staff s
+  where s.is_system_admin
+  order by s.staff_code;
+end $$;
+
+-- ---------- تدوير كلمة المرور (لأي حساب، ولمدير النظام فقط) ----------
+create or replace function login.system_admin_rotate(p_token text, p_staff_id bigint, p_new_password text)
+returns table (success boolean, staff_code text)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; v_salt text; v_target staff;
+begin
+  v := app_require_system_admin(p_token);
+  select * into v_target from staff where staff_id = p_staff_id;
+  if not found then raise exception 'الحساب غير موجود.'; end if;
+  if length(coalesce(p_new_password, '')) < 10 then
+    raise exception 'كلمة المرور الجديدة قصيرة: 10 أحرف على الأقل.';
+  end if;
+
+  v_salt := coalesce(v_target.password_salt, replace(gen_random_uuid()::text, '-', ''));
+  update staff set password_salt = v_salt,
+                   password_hash = app_hash_secret(p_new_password, v_salt),
+                   must_change_password = false,
+                   failed_attempts = 0, locked_until = null,
+                   updated_at = now()
+  where staff.staff_id = p_staff_id;
+
+  -- كل جلساته القديمة تُلغى
+  update staff_sessions set revoked_at = now()
+  where staff_sessions.staff_id = p_staff_id and revoked_at is null;
+
+  return query select true, v_target.staff_code;
+end $$;
+
+-- ---------- تعيين أو سحب صفة مدير النظام ----------
+create or replace function login.system_admin_set(p_token text, p_staff_id bigint, p_enabled boolean)
+returns table (success boolean, staff_code text)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; v_target staff;
+begin
+  v := app_require_system_admin(p_token);
+  select * into v_target from staff where staff_id = p_staff_id;
+  if not found then raise exception 'الحساب غير موجود.'; end if;
+
+  if not p_enabled and v_target.is_system_admin and v_target.is_active then
+    if (select count(*) from staff where is_system_admin and is_active) <= 1 then
+      raise exception 'لا يمكن سحب صفة مدير النظام من آخر حساب فعّال، وإلا يُقفل النظام بلا مدير.';
+    end if;
+  end if;
+
+  update staff set is_system_admin = p_enabled, updated_at = now()
+  where staff.staff_id = p_staff_id;
+
+  return query select true, v_target.staff_code;
+end $$;
+
+-- ---------- دليل الموظفين: مديرو النظام لا يظهرون لغيرهم ----------
+create or replace function login.admin_staff_directory(p_token text, p_search text default null)
+returns table (staff_id bigint, staff_code text, full_name text, academic_title text,
+               department_ar text, is_active boolean, is_system_admin boolean,
+               can_view_all_sections boolean, can_manage_settings boolean,
+               sections bigint, last_login_at timestamptz)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint;
+begin
+  v := app_require_settings(p_token);
+  return query
+  select s.staff_id, s.staff_code, s.full_name, s.academic_title, d.name_ar, s.is_active,
+         s.is_system_admin, s.can_view_all_sections, s.can_manage_settings,
+         (select count(*) from section_staff ss where ss.staff_id = s.staff_id),
+         s.last_login_at
+  from staff s
+  left join departments d on d.department_id = s.department_id
+  where (app_is_system_admin(v) or not s.is_system_admin)
+    and (p_search is null or p_search = ''
+         or s.full_name ilike '%' || p_search || '%'
+         or s.staff_code ilike '%' || p_search || '%')
+  order by s.is_system_admin desc, s.staff_code;
+end $$;
+
+grant execute on function
+  login.system_admins(text),
+  login.system_admin_rotate(text, bigint, text),
+  login.system_admin_set(text, bigint, boolean),
+  login.admin_staff_directory(text, text),
+  login.staff_me(text)
+to anon, authenticated;
+
+revoke execute on function login.app_require_system_admin(text) from public, anon, authenticated;
+-- ============================================================
+--  المرحلة 6 (3/3): التحليلات — أرقام حقيقية من نفس الجداول
+--  لكل قسم/أستاذ/مقرر/شعبة/فصل: نسبة الحضور، توزيع الغياب،
+--  الطلاب المقتربون من الحد، ومقارنة الفصول.
+-- ============================================================
+
+-- الأساس: مقاييس كل شعبة (بلا تحقق من التوكن، للاستخدام الداخلي فقط)
+create or replace function login.analytics_sections_base(p_staff bigint, p_all boolean, p_term_id bigint)
+returns table (section_id bigint, code text, course_id bigint, course_code text, course_name text,
+               section_no smallint, term_id bigint, term_name text, room text,
+               department_id bigint, department_ar text, staff_names text,
+               students bigint, held bigint, absent_total bigint,
+               rate numeric, absence numeric, recent_absence numeric, earlier_absence numeric,
+               trend numeric, warnings bigint, blocked bigint, degrading boolean)
+language sql stable security definer set search_path = login, public as $$
+with scope as (
+  select cs.section_id, cs.course_id, cs.term_id, cs.section_no, cs.room,
+         cs.absence_limit_percent, cs.max_absence_percent,
+         c.course_code, c.name_ar as course_name, c.department_id, t.name_ar as term_name
+  from course_sections cs
+  join courses c on c.course_id = cs.course_id
+  join terms t on t.term_id = cs.term_id
+  where cs.is_active
+    and (p_term_id is null or cs.term_id = p_term_id)
+    and (p_all or exists (select 1 from section_staff ss
+                          where ss.section_id = cs.section_id and ss.staff_id = p_staff))
+),
+held as (
+  select s.section_id, count(*)::bigint as n
+  from class_sessions s join scope on scope.section_id = s.section_id
+  where s.status in ('open','closed') group by s.section_id
+),
+stu as (
+  select e.section_id, count(*)::bigint as n
+  from enrollments e join scope on scope.section_id = e.section_id
+  where e.withdrawn_at is null group by e.section_id
+),
+absent as (
+  select s.section_id, count(*)::bigint as n
+  from attendance_records a
+  join class_sessions s on s.session_id = a.session_id
+  join scope on scope.section_id = s.section_id
+  where a.status = 'absent' group by s.section_id
+),
+ranked as (
+  select s.section_id, s.session_id,
+         row_number() over (partition by s.section_id
+                            order by s.session_date desc, s.session_id desc) as rn
+  from class_sessions s join scope on scope.section_id = s.section_id
+  where s.status in ('open','closed')
+),
+sess as (
+  select r.section_id, r.rn,
+    (select count(*) from attendance_records a where a.session_id = r.session_id and a.status = 'absent')::numeric as ab,
+    (select count(*) from enrollments e where e.section_id = r.section_id and e.withdrawn_at is null)::numeric as st
+  from ranked r
+),
+trend as (
+  select section_id,
+    round(avg(case when rn <= 4 then ab * 100.0 / nullif(st, 0) end), 1) as recent,
+    round(avg(case when rn between 5 and 8 then ab * 100.0 / nullif(st, 0) end), 1) as earlier
+  from sess group by section_id
+),
+per_student as (
+  select e.section_id, e.student_id, h.n as held,
+    (select count(*) from attendance_records a join class_sessions s2 on s2.session_id = a.session_id
+      where s2.section_id = e.section_id and a.student_id = e.student_id and a.status = 'absent')::numeric as ab
+  from enrollments e
+  join scope on scope.section_id = e.section_id
+  join held h on h.section_id = e.section_id
+  where e.withdrawn_at is null
+),
+flags as (
+  select ps.section_id,
+    count(*) filter (where ps.held > 0 and ps.ab * 100.0 / ps.held >= sc.absence_limit_percent) as warnings,
+    count(*) filter (where ps.held > 0 and ps.ab * 100.0 / ps.held >= sc.max_absence_percent) as blocked
+  from per_student ps join scope sc on sc.section_id = ps.section_id
+  group by ps.section_id
+)
+select sc.section_id,
+       sc.course_code || '-' || sc.section_no,
+       sc.course_id, sc.course_code, sc.course_name, sc.section_no, sc.term_id, sc.term_name, sc.room,
+       sc.department_id,
+       (select d.name_ar from departments d where d.department_id = sc.department_id),
+       (select string_agg(st.full_name, '، ' order by st.full_name)
+          from section_staff ss join staff st on st.staff_id = ss.staff_id
+         where ss.section_id = sc.section_id),
+       coalesce(su.n, 0), coalesce(hd.n, 0), coalesce(ab.n, 0),
+       case when coalesce(hd.n,0) * coalesce(su.n,0) = 0 then 0
+            else round(100 - ab.n * 100.0 / (hd.n * su.n), 1) end,
+       case when coalesce(hd.n,0) * coalesce(su.n,0) = 0 then 0
+            else round(ab.n * 100.0 / (hd.n * su.n), 1) end,
+       tr.recent, tr.earlier,
+       case when tr.recent is null or tr.earlier is null then null
+            else round(tr.recent - tr.earlier, 1) end,
+       coalesce(f.warnings, 0), coalesce(f.blocked, 0),
+       coalesce(tr.recent is not null and tr.earlier is not null and (tr.recent - tr.earlier) >= 5, false)
+from scope sc
+left join held hd on hd.section_id = sc.section_id
+left join stu su on su.section_id = sc.section_id
+left join absent ab on ab.section_id = sc.section_id
+left join trend tr on tr.section_id = sc.section_id
+left join flags f on f.section_id = sc.section_id
+order by sc.course_code, sc.section_no;
+$$;
+
+revoke execute on function login.analytics_sections_base(bigint, boolean, bigint) from public, anon, authenticated;
+
+-- هل الحساب يرى كل الشعب؟
+create or replace function login.app_analytics_scope(p_token text)
+returns table (staff_id bigint, see_all boolean)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  v := app_require_staff(p_token);
+  select (s.can_view_all_sections or s.can_manage_settings or s.is_system_admin) into a
+  from staff s where s.staff_id = v;
+  return query select v, coalesce(a, false);
+end $$;
+
+-- ---------- الشعب ----------
+create or replace function login.analytics_sections(p_token text, p_term_id bigint default null)
+returns table (section_id bigint, code text, course_code text, course_name text, section_no smallint,
+               term_id bigint, term_name text, room text, department_id bigint, department_ar text,
+               staff_names text, students bigint, held bigint, absent_total bigint,
+               rate numeric, absence numeric, recent_absence numeric, earlier_absence numeric,
+               trend numeric, warnings bigint, blocked bigint, degrading boolean)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  select b.section_id, b.code, b.course_code, b.course_name, b.section_no, b.term_id, b.term_name,
+         b.room, b.department_id, b.department_ar, b.staff_names, b.students, b.held, b.absent_total,
+         b.rate, b.absence, b.recent_absence, b.earlier_absence, b.trend, b.warnings, b.blocked, b.degrading
+  from analytics_sections_base(v, a, p_term_id) b;
+end $$;
+
+-- ---------- الأقسام ----------
+create or replace function login.analytics_departments(p_token text, p_term_id bigint default null)
+returns table (department_id bigint, department_ar text, sections bigint, students bigint,
+               held bigint, absent_total bigint, rate numeric, absence numeric,
+               warnings bigint, blocked bigint, degrading bigint)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  select b.department_id, b.department_ar,
+         count(*)::bigint,
+         sum(b.students)::bigint, sum(b.held)::bigint, sum(b.absent_total)::bigint,
+         case when sum(b.held) * sum(b.students) = 0 then 0
+              else round(100 - sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end,
+         case when sum(b.held) * sum(b.students) = 0 then 0
+              else round(sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end,
+         sum(b.warnings)::bigint, sum(b.blocked)::bigint,
+         count(*) filter (where b.degrading)::bigint
+  from analytics_sections_base(v, a, p_term_id) b
+  where b.department_id is not null
+  group by b.department_id, b.department_ar
+  order by 7, b.department_ar;
+end $$;
+
+-- ---------- أعضاء هيئة التدريس ----------
+create or replace function login.analytics_instructors(p_token text, p_term_id bigint default null)
+returns table (staff_id bigint, staff_code text, full_name text, sections bigint, students bigint,
+               held bigint, rate numeric, absence numeric, worst_section text, worst_rate numeric,
+               at_risk bigint, degrading bigint)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  with base as (select * from analytics_sections_base(v, a, p_term_id)),
+  joined as (
+    select st.staff_id, st.staff_code, st.full_name, b.*
+    from base b
+    join section_staff ss on ss.section_id = b.section_id
+    join staff st on st.staff_id = ss.staff_id
+    where not st.is_system_admin
+  )
+  select j.staff_id, j.staff_code, j.full_name,
+         count(distinct j.section_id)::bigint,
+         sum(j.students)::bigint, sum(j.held)::bigint,
+         case when sum(j.held) * sum(j.students) = 0 then 0
+              else round(100 - sum(j.absent_total) * 100.0 / (sum(j.held) * sum(j.students)), 1) end,
+         case when sum(j.held) * sum(j.students) = 0 then 0
+              else round(sum(j.absent_total) * 100.0 / (sum(j.held) * sum(j.students)), 1) end,
+         (array_agg(j.code order by j.rate, j.code) filter (where j.held > 0))[1],
+         min(j.rate) filter (where j.held > 0),
+         sum(j.warnings + j.blocked)::bigint,
+         count(*) filter (where j.degrading)::bigint
+  from joined j
+  group by j.staff_id, j.staff_code, j.full_name
+  order by 7, j.full_name;
+end $$;
+
+-- ---------- المقررات ----------
+create or replace function login.analytics_courses(p_token text, p_term_id bigint default null)
+returns table (course_id bigint, course_code text, course_name text, sections bigint,
+               students bigint, held bigint, rate numeric, absence numeric,
+               warnings bigint, blocked bigint, degrading bigint)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  select b.course_id, b.course_code, b.course_name, count(*)::bigint,
+         sum(b.students)::bigint, sum(b.held)::bigint,
+         case when sum(b.held) * sum(b.students) = 0 then 0
+              else round(100 - sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end,
+         case when sum(b.held) * sum(b.students) = 0 then 0
+              else round(sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end,
+         sum(b.warnings)::bigint, sum(b.blocked)::bigint,
+         count(*) filter (where b.degrading)::bigint
+  from analytics_sections_base(v, a, p_term_id) b
+  group by b.course_id, b.course_code, b.course_name
+  order by 7, b.course_code;
+end $$;
+
+-- ---------- الفصول: مقارنة فصل بفصل ----------
+create or replace function login.analytics_terms(p_token text)
+returns table (term_id bigint, term_code text, term_name text, is_active boolean,
+               sections bigint, students bigint, held bigint, rate numeric, absence numeric)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  select t.term_id, t.code, t.name_ar, t.is_active,
+         coalesce(count(b.section_id), 0)::bigint,
+         coalesce(sum(b.students), 0)::bigint,
+         coalesce(sum(b.held), 0)::bigint,
+         case when coalesce(sum(b.held) * sum(b.students), 0) = 0 then 0
+              else round(100 - sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end,
+         case when coalesce(sum(b.held) * sum(b.students), 0) = 0 then 0
+              else round(sum(b.absent_total) * 100.0 / (sum(b.held) * sum(b.students)), 1) end
+  from terms t
+  left join analytics_sections_base(v, a, null) b on b.term_id = t.term_id
+  group by t.term_id, t.code, t.name_ar, t.is_active
+  order by t.code desc;
+end $$;
+
+-- ---------- الطلاب المقتربون من الحد ----------
+create or replace function login.analytics_at_risk(p_token text, p_term_id bigint default null,
+        p_limit int default 100)
+returns table (student_id bigint, full_name text, phone text, section_code text, course_code text,
+               course_name text, term_name text, staff_names text, held bigint, absent bigint,
+               absence numeric, warning_percent numeric, block_percent numeric, state text)
+language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+  return query
+  with base as (select * from analytics_sections_base(v, a, p_term_id)),
+  per as (
+    select e.section_id, e.student_id, b.held,
+      (select count(*) from attendance_records ar join class_sessions s on s.session_id = ar.session_id
+        where s.section_id = e.section_id and ar.student_id = e.student_id and ar.status = 'absent')::numeric as ab
+    from enrollments e
+    join base b on b.section_id = e.section_id
+    where e.withdrawn_at is null and b.held > 0
+  )
+  select p.student_id, st.first_name || ' ' || st.last_name, st.phone,
+         b.code, b.course_code, b.course_name, b.term_name, b.staff_names,
+         p.held, p.ab::bigint, round(p.ab * 100.0 / p.held, 1),
+         cs.absence_limit_percent, cs.max_absence_percent,
+         case when p.ab * 100.0 / p.held >= cs.max_absence_percent then 'blocked' else 'approaching' end
+  from per p
+  join students st on st.student_id = p.student_id
+  join base b on b.section_id = p.section_id
+  join course_sections cs on cs.section_id = p.section_id
+  where p.ab * 100.0 / p.held >= cs.absence_limit_percent
+  order by p.ab * 100.0 / p.held desc, st.first_name
+  limit greatest(1, least(coalesce(p_limit, 100), 500));
+end $$;
+
+-- ---------- لوحة واحدة تجمع كل شيء ----------
+create or replace function login.analytics_dashboard(p_token text, p_term_id bigint default null)
+returns jsonb language plpgsql security definer set search_path = login, public as $$
+declare v bigint; a boolean; v_sum jsonb;
+begin
+  select sc.staff_id, sc.see_all into v, a from app_analytics_scope(p_token) sc;
+
+  with base as (select * from analytics_sections_base(v, a, p_term_id))
+  select jsonb_build_object(
+    'sections', count(*)::bigint,
+    'students', coalesce(sum(students), 0)::bigint,
+    'held', coalesce(sum(held), 0)::bigint,
+    'rate', case when coalesce(sum(held) * sum(students), 0) = 0 then 0
+                 else round(100 - sum(absent_total) * 100.0 / (sum(held) * sum(students)), 1) end,
+    'absence', case when coalesce(sum(held) * sum(students), 0) = 0 then 0
+                    else round(sum(absent_total) * 100.0 / (sum(held) * sum(students)), 1) end,
+    'warnings', coalesce(sum(warnings), 0)::bigint,
+    'blocked', coalesce(sum(blocked), 0)::bigint,
+    'degrading', count(*) filter (where degrading)::bigint
+  ) into v_sum from base;
+
+  return jsonb_build_object(
+    'see_all', a,
+    'summary', v_sum,
+    'terms', coalesce((select jsonb_agg(to_jsonb(t) order by t.term_code desc)
+                       from analytics_terms(p_token) t), '[]'::jsonb),
+    'departments', coalesce((select jsonb_agg(to_jsonb(d) order by d.rate, d.department_ar)
+                             from analytics_departments(p_token, p_term_id) d), '[]'::jsonb),
+    'instructors', coalesce((select jsonb_agg(to_jsonb(i) order by i.rate, i.full_name)
+                             from analytics_instructors(p_token, p_term_id) i), '[]'::jsonb),
+    'courses', coalesce((select jsonb_agg(to_jsonb(c) order by c.rate, c.course_code)
+                         from analytics_courses(p_token, p_term_id) c), '[]'::jsonb),
+    'sections', coalesce((select jsonb_agg(to_jsonb(s) order by s.rate, s.code)
+                          from analytics_sections(p_token, p_term_id) s), '[]'::jsonb),
+    'at_risk', coalesce((select jsonb_agg(to_jsonb(r) order by r.absence desc, r.full_name)
+                         from analytics_at_risk(p_token, p_term_id, 100) r), '[]'::jsonb)
+  );
+end $$;
+
+grant execute on function
+  login.analytics_sections(text, bigint),
+  login.analytics_departments(text, bigint),
+  login.analytics_instructors(text, bigint),
+  login.analytics_courses(text, bigint),
+  login.analytics_terms(text),
+  login.analytics_at_risk(text, bigint, int),
+  login.analytics_dashboard(text, bigint)
+to anon, authenticated;
+revoke execute on function login.app_analytics_scope(text) from public, anon, authenticated;
 
 -- إعادة تحميل ذاكرة PostgREST حتى ترى الدوال الجديدة فوراً
 notify pgrst, 'reload schema';
@@ -2237,7 +3048,7 @@ from (values
 
 -- سطر واحد يلخّص كل شيء
 select format(
-  'تم التثبيت ✓ — الجداول: %s، الدوال: %s، الكليات: %s، الأقسام: %s، الفصول: %s، هيئة التدريس: %s، المقررات: %s، الشعب: %s، الطلاب: %s، التسجيلات: %s، المحاضرات: %s، سجلات الحضور: %s',
+  'تم التثبيت ✓ — الجداول: %s، الدوال: %s، الكليات: %s، الأقسام: %s، الفصول: %s، هيئة التدريس: %s، المقررات: %s، الشعب: %s، الطلاب: %s، التسجيلات: %s، المحاضرات: %s، سجلات الحضور: %s، مديرو النظام: %s، صفوف التدقيق: %s',
   (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
      where n.nspname = 'login' and c.relkind = 'r'),
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -2251,5 +3062,24 @@ select format(
   (select count(*) from login.students),
   (select count(*) from login.enrollments),
   (select count(*) from login.class_sessions),
-  (select count(*) from login.attendance_records)
+  (select count(*) from login.attendance_records),
+  (select count(*) from login.staff where is_system_admin),
+  (select count(*) from login.audit_log)
 ) as "نتيجة التثبيت";
+
+-- تأكيد أن سجل التدقيق محصّن: هذه المحاولة يجب أن تفشل
+do $$
+declare v_id bigint;
+begin
+  select log_id into v_id from login.audit_log order by log_id limit 1;
+  if v_id is null then
+    raise notice 'سجل التدقيق فارغ — لا شيء لاختباره';
+    return;
+  end if;
+  begin
+    update login.audit_log set action = action where log_id = v_id;
+    raise exception 'تحذير: سجل التدقيق يقبل التعديل!';
+  exception when sqlstate '42501' then
+    raise notice 'سجل التدقيق محصّن ✓';
+  end;
+end $$;

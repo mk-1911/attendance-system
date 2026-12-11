@@ -16,6 +16,10 @@ I18N.extend({
 
 async function init() {
   if (!getToken()) { location.replace('./index.html'); return; }
+  const meRows = await rpc('staff_me', { p_token: getToken() }).catch(() => null);
+  const me = meRows && meRows[0];
+  if (!me) { clearSession(); location.replace('./index.html'); return; }
+  if (!NAV.canSee(me, 'reports')) { document.body.innerHTML = NAV.deniedHtml(me, 'reports'); return; }
   try {
     DATA = await rpc('staff_report', { p_token: getToken(), p_term_id: TERM ? Number(TERM) : null });
   } catch (e) {

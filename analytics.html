@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>التحليلات — نظام الحضور الجامعي</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./assets/theme.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./config.js"></script>
+<style>
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+  .tab{border:1px solid #e2e8ee;background:#fff;border-radius:999px;padding:8px 14px;font:600 13px Cairo;color:#475569;cursor:pointer}
+  .tab.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .term-pick{padding:8px 12px;border:1px solid #dbe3ea;border-radius:10px;font:13px Cairo;background:#fff}
+  .rate{display:flex;align-items:center;gap:8px;min-width:120px}
+  .rate .bar{flex:1;height:7px;border-radius:99px;background:#eef2f5;overflow:hidden;margin:0}
+  .rate .bar i{display:block;height:100%;border-radius:99px;background:var(--ok)}
+  .rate.warn .bar i{background:var(--warn)}
+  .rate.bad .bar i{background:var(--bad)}
+  .down{color:#b93a3a;font-weight:700}
+  .up{color:#158a58;font-weight:700}
+  @media(max-width:700px){.table-wrap table{min-width:680px}}
+</style>
+</head>
+<body>
+
+<div class="auth-wrap" id="loginState">
+  <div class="auth-card">
+    <div class="auth-logo">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+    </div>
+    <h1>التحليلات</h1>
+    <p class="sub">أين يتراجع الحضور، ومن يحتاج مكالمة هذا الأسبوع</p>
+    <form id="loginForm" novalidate>
+      <div class="field"><label for="staffCode">الرقم الوظيفي</label>
+        <input type="text" id="staffCode" autocomplete="username" placeholder="مثال: A-2001" required></div>
+      <div class="field"><label for="password">كلمة المرور</label>
+        <input type="password" id="password" autocomplete="current-password" required></div>
+      <div id="loginError" class="form-error hidden"></div>
+      <button class="btn block" type="submit" id="loginBtn">دخول</button>
+    </form>
+    <div class="auth-foot">الأستاذ يرى شعبه، وشؤون الطلاب والإعدادات يرون الكل.</div>
+  </div>
+</div>
+
+<div class="hidden" id="appState">
+  <div class="mobile-bar">
+    <div class="brand-mark">ت</div>
+    <div class="title">التحليلات</div>
+    <button class="icon-btn" id="menuBtn" aria-label="القائمة">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+  </div>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><div class="brand-mark">ت</div>
+        <div><div class="brand-name">التحليلات</div><div class="brand-sub">حضور وغياب بالمقارنة</div></div></div>
+      <nav class="nav" id="navRoot"></nav>
+      <div class="sidebar-foot">
+        <div class="user-chip"><div class="avatar" id="userInitials">—</div>
+          <div style="min-width:0"><div class="user-name" id="userName">—</div><div class="user-role">التحليلات</div></div></div>
+      </div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <div><div class="topbar-title">التحليلات</div>
+          <div class="topbar-sub" id="pageSub">نسبة الحضور والاتجاه من محاضرة إلى محاضرة</div></div>
+        <div class="topbar-actions">
+          <select class="term-pick" id="termPick"></select>
+          <button class="btn ghost sm" id="exportBtn">تصدير CSV</button>
+          <button class="icon-btn" id="logoutBtn" title="خروج" aria-label="خروج">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+          </button>
+        </div>
+      </header>
+      <main class="content" id="content"></main>
+    </div>
+  </div>
+</div>
+
+<script src="./assets/app.js"></script>
+<script src="./assets/i18n.js"></script>
+<script src="./assets/nav.js"></script>
+<script src="./assets/analytics.js"></script>
+</body>
+</html>

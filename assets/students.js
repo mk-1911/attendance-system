@@ -19,10 +19,10 @@ I18N.extend({
 
 async function init() {
   if (!getToken()) { location.replace('./index.html'); return; }
-  try { ME = await rpc('staff_me', { p_token: getToken() }); }
+  try { const rows = await rpc('staff_me', { p_token: getToken() }); ME = rows && rows[0]; }
   catch (e) { clearSession(); location.replace('./index.html'); return; }
-  if (!ME || !ME.can_view_all_sections) {
-    app.innerHTML = '<div class="form-error">ليس لديك صلاحية إدارة الطلاب.</div>';
+  if (!ME || !NAV.canSee(ME, 'students')) {
+    document.body.innerHTML = NAV.deniedHtml(ME, 'students');
     return;
   }
   await load();
