@@ -154,6 +154,12 @@ textarea{min-height:92px;resize:vertical}
 .toolbar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s4)}
 .toolbar input,.toolbar select{width:auto;min-height:38px;height:38px;padding-top:0;padding-bottom:0}
 
+/* شبكة حقول الإعدادات: عمودان، وواحد على الهاتف */
+.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);margin:var(--s4) 0}
+@media (max-width:700px){.settings-grid{grid-template-columns:1fr}}
+.brand-inst{color:#94a3b8;font-size:var(--fs-1);margin-top:2px}
+.wordmark-inst{color:var(--text-3);font-size:var(--fs-2);margin-top:4px}
+
 /* شريط أدوات فوق الجدول: الإجراء على الجدول لا على التبويبات */
 .toolbar-head{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);
   margin:var(--s5) 0 var(--s4)}
@@ -431,7 +437,7 @@ body:has(.sheet) .lang-toggle, body:has(.modal) .lang-toggle{display:none}
 .ueb8674{font-size:22px;font-weight:800;color:#158a58}
 .ueeb03e{grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
 .uf21b93{display:flex;flex-direction:column;gap:14px}
-.uf85862{text-align:center;width:100%}
+.uf85862{text-align:center;width:100%;line-height:1.7;padding-bottom:6px}
 
 /* من صفحة settings.html */body.page-settings .tab.on{background:#0f766e;color:#fff;border-color:#0f766e}
 body.page-settings .sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9000}
@@ -462,8 +468,6 @@ body.page-audit .role.affairs{background:#eaf1ff;color:#1d4ed8}
 body.page-audit .role.teacher{background:#e6f8f5;color:#0f766e}
 body.page-audit .role.student{background:#f1f5f9;color:#334155}
 body.page-audit .role.system{background:#f1f5f9;color:#64748b}
-  @media(max-width:700px){body.page-audit .table-wrap table{min-width:680px}
-}
 /* من صفحة analytics.html */body.page-analytics .tab.active{background:var(--navy);color:#fff;border-color:var(--navy)}
 body.page-analytics .term-pick{padding:8px 12px;border:1px solid #dbe3ea;border-radius:10px;font:13px Cairo;background:#fff}
 body.page-analytics .rate{display:flex;align-items:center;gap:8px;min-width:120px}
@@ -473,8 +477,6 @@ body.page-analytics .rate.warn .bar i{background:var(--warn)}
 body.page-analytics .rate.bad .bar i{background:var(--bad)}
 body.page-analytics .down{color:#b93a3a;font-weight:700}
 body.page-analytics .up{color:#158a58;font-weight:700}
-  @media(max-width:700px){body.page-analytics .table-wrap table{min-width:680px}
-}
 /* من صفحة reports.html */
 /* من صفحة student.html */body.page-student .stu-wrap{max-width:860px;margin:0 auto;padding:26px 16px 70px}
 body.page-student .stu-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
@@ -530,3 +532,141 @@ body.page-students .toolbar select{min-width:150px}
 .checkin-page .auth-wrap{align-items:flex-start;padding-top:84px}
 @media (max-width:600px){body.checkin-page .auth-wrap{padding-top:72px}
 }
+
+/* ---------------- محاضرة ورمز الحضور (مدير النظام) ---------------- */
+.u9a0b21{display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s4)}
+.qr-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:var(--s4);align-items:stretch;margin-top:var(--s4)}
+.qr-panel{display:flex;flex-direction:column;align-items:center;gap:var(--s3);
+  background:var(--n-25);border:1px solid var(--line-2);border-radius:var(--r-md);padding:var(--s5)}
+.qr-bar-wrap{width:100%;height:6px;background:var(--n-100);border-radius:var(--r-pill);overflow:hidden}
+.qr-bar{height:100%;width:100%;background:var(--teal)}
+.qr-counts{display:flex;gap:var(--s6);justify-content:center;width:100%;padding:var(--s2) 0}
+.qr-num{font-size:var(--fs-6);font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.qr-num-bad{color:var(--bad)}
+.roster-panel{border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);padding:var(--s4);
+  display:flex;flex-direction:column;min-height:100%}
+.roster-panel .card-head{padding:0 0 var(--s3)}
+@media (max-width:900px){.qr-layout{grid-template-columns:1fr}}
+
+/* ---------------- الصفحة الرئيسية: المحاضرة هي البطاقة ---------------- */
+.hero-lecture{padding:var(--s6);border:1px solid var(--teal-line);background:linear-gradient(180deg,var(--teal-soft),var(--surface) 62%)}
+.hero-top{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;margin-bottom:var(--s3)}
+.hero-when{font-size:var(--fs-3);font-weight:800;color:var(--teal-dd);font-variant-numeric:tabular-nums}
+.hero-title{font-size:var(--fs-8);line-height:1.25;margin:0 0 var(--s2)}
+.hero-sub{margin:0 0 var(--s4);color:var(--text-2);max-width:56ch}
+.hero-meta{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);margin:var(--s3) 0 var(--s5)}
+.hero-chip{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-pill);padding:7px 14px;font-size:var(--fs-3);color:var(--text-2);max-width:100%}
+.hero-chip b{color:var(--text);font-weight:800}
+.hero-actions{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center}
+.hero-actions .btn{min-height:46px}
+.hero-sections{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--s3);margin-top:var(--s4)}
+.hero-sections .btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:56px;text-align:start;white-space:normal}
+.hero-btn-main{font-weight:800}
+.hero-btn-sub{font-size:var(--fs-2);color:var(--text-3);font-weight:600}
+.hero-more{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s4);
+  font-size:var(--fs-2);color:var(--text-3)}
+.chip-btn{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-pill);padding:8px 14px;
+  font-family:inherit;font-size:var(--fs-2);font-weight:700;color:var(--text-2);cursor:pointer;min-height:40px}
+.chip-btn:hover{border-color:var(--teal-line);color:var(--teal-dd)}
+.quiet-line{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:var(--s3) var(--s4);
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);font-size:var(--fs-3);color:var(--text-2)}
+.quiet-dot{color:var(--n-300)}
+.quiet-link{color:var(--teal-dd);font-weight:800;text-decoration:none;margin-inline-start:auto;min-height:44px;display:inline-flex;align-items:center}
+.meta-k{color:var(--text-3);font-size:var(--fs-1);font-weight:700}
+@media (max-width:700px){
+  .hero-lecture{padding:var(--s5)}
+  .hero-title{font-size:var(--fs-6)}
+  .hero-sections{grid-template-columns:1fr}
+  .quiet-link{margin-inline-start:0}
+}
+
+/* ---------------- بحث الطلاب: البطاقة الأولى في الشاشة ---------------- */
+.search-hero{padding:var(--s5) var(--s6);border:1px solid var(--teal-line);background:linear-gradient(180deg,var(--teal-soft),var(--surface) 70%);margin-bottom:var(--s3)}
+.search-label{display:block;font-size:var(--fs-5);font-weight:800;margin-bottom:var(--s3)}
+.search-row{display:flex;gap:var(--s3);align-items:center}
+.search-row input{flex:1 1 auto;min-width:0;min-height:48px;font-size:var(--fs-4)}
+.search-row .btn{flex:0 0 auto;min-height:48px;padding-inline:var(--s6)}
+.search-sub{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin-top:var(--s3)}
+.search-sub select{max-width:320px;min-height:44px}
+.quiet-line .quiet-link{background:none;border:0;font-family:inherit;font-size:inherit;cursor:pointer}
+.hero-k{color:var(--text-3);font-weight:700;font-size:var(--fs-2)}
+.section-meta .meta-item{display:inline-flex;align-items:baseline;gap:6px}
+.section-meta .meta-item + .meta-item::before{content:"·";color:var(--n-300);margin-inline-end:8px}
+@media (max-width:700px){
+  .search-hero{padding:var(--s4)}
+  .search-row{flex-wrap:wrap}
+  .search-row .btn{width:100%}
+  .section-meta{display:flex;flex-wrap:wrap;gap:6px 0}
+}
+/* أهداف اللمس: ٤٤ بكسل على الشاشات الصغيرة، والتصميم المكتبي كما هو */
+@media (max-width:900px){
+  .btn.sm{min-height:44px;padding-inline:var(--s4)}
+  .icon-btn{min-width:44px;min-height:44px}
+  .tab{min-height:44px}
+  .row-actions .btn{min-height:44px}
+  .chip-btn{min-height:44px}
+  select,input[type=text],input[type=search],input[type=password],input[type=date],input[type=email]{min-height:44px}
+  .nav-item{min-height:46px}
+}
+
+/* شبكة رمز الحضور: لا يتجاوز أي عمود عرض الشاشة */
+.qr-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.qr-layout > *{min-width:0}
+.qr-panel,.roster-panel{max-width:100%;overflow:hidden}
+.qr-token-row{display:flex;align-items:center;gap:var(--s2);max-width:100%;width:100%}
+.qr-token{flex:1 1 auto;min-width:0;font-size:var(--fs-1);color:var(--text-3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:left;letter-spacing:0}
+.qr-copy{flex:0 0 auto;min-height:38px}
+.qr-box img{max-width:100%;height:auto}
+.qr-off{display:flex;flex-direction:column;align-items:center;gap:var(--s2);text-align:center;padding:var(--s6) var(--s3);color:var(--text-2)}
+.qr-off-ico{width:54px;height:54px;border-radius:50%;background:var(--teal-soft);color:var(--teal-dd);
+  display:flex;align-items:center;justify-content:center}
+@media (max-width:900px){
+  .qr-layout{grid-template-columns:1fr}
+}
+@media (max-width:700px){
+  .qr-token{display:none}
+  .qr-token-row{justify-content:center}
+}
+@media (max-width:700px){
+  .roster-panel .table-wrap table{min-width:0;width:100%}
+  .roster-panel table.table-cards thead{display:none}
+  .roster-panel table.table-cards tbody tr{display:block;border:1px solid var(--line);border-radius:var(--r-md);
+    padding:var(--s2) var(--s3);margin-bottom:var(--s2)}
+  .roster-panel table.table-cards tbody td{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);
+    border:0;padding:4px 0;white-space:normal;text-align:start}
+  .roster-panel table.table-cards tbody td::before{content:attr(data-label);color:var(--text-3);
+    font-size:var(--fs-2);font-weight:700}
+  .roster-panel table.table-cards tbody td:first-child{display:block;border-bottom:1px solid var(--line);
+    padding-bottom:var(--s2);margin-bottom:var(--s1)}
+  .roster-panel table.table-cards tbody td:first-child::before{content:none}
+}
+
+@media (max-width:900px){
+  #loginBtn,#submitBtn,#logoutBtn2,#acctLogout,.btn,.tab,#tabTeacher,#tabAffairs{min-height:44px}
+  input:not([type=checkbox]):not([type=radio]),select,textarea{min-height:44px}
+}
+
+/* ---------------- جداول الهاتف: بطاقة لكل صف في كل صفحة ---------------- */
+@media (max-width:700px){
+  .table-cards{min-width:0;width:100%}
+  .table-cards thead{display:none}
+  .table-cards tbody tr{display:block;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);
+    padding:var(--s3) var(--s4);margin:0 0 var(--s3)}
+  .table-cards tbody tr:hover td{background:transparent}
+  .table-cards tbody td{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);
+    border:0;padding:5px 0;white-space:normal;text-align:start}
+  .table-cards tbody td::before{content:attr(data-label);color:var(--text-3);font-size:var(--fs-2);font-weight:700;flex:0 0 auto}
+  .table-cards tbody td:first-child{display:block;border-bottom:1px solid var(--line);padding-bottom:var(--s2);margin-bottom:var(--s2)}
+  .table-cards tbody td:first-child::before{content:none}
+  .table-cards tbody td[colspan]{display:block}
+  .table-cards tbody td[colspan]::before{content:none}
+  .table-cards tbody td:last-child:empty{display:none}
+  .table-cards .uaf4d19{flex:1 1 auto;justify-content:flex-end;min-width:0}
+  /* خلايا النص الطويل تقرأ من أعلى، لا كسطر متباعد */
+  body.page-audit .table-cards tbody td{display:block}
+  body.page-audit .table-cards tbody td::before{display:block;margin-bottom:2px}
+  .table-cards tbody td .btn{min-height:44px}
+}
+.u-nowrap{white-space:nowrap}

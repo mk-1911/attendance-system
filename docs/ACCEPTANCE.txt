@@ -9,7 +9,7 @@ PASS  7) no internal helper executable by anon/authenticated  — none
 PASS  8) null level/department keep existing values  — before={"department_id":2,"academic_level":2} after={"department_id":2,"academic_level":2}
 PASS  9) affairs search excludes a zero-session student  — rows=0
 PASS  HIS DATA SHAPE) October sessions, enrollment today, records exist = 8 held / 25%  — held=8 pct=25.0 state=blocked
-PASS  10) import sets a PIN that is returned and usable  — msg="تم — الرقم السري 120992" login=yes
+PASS  10) import sets a PIN that is returned and usable  — msg="تم — الرقم السري 993025" login=yes
 
 PASS  page 1 returns at most 50 rows  — rows=50 total=68
 PASS  students_total reports the full count, not the page  — total=68
@@ -33,3 +33,18 @@ PASS  students page 1 returns at most 50  — rows=50 total=75
 PASS  total_rows is the whole set  — total=75
 PASS  page 2 continues with the same total  — rows=25 total=75
 PASS  no student repeats across pages
+
+PASS  runs in order: 1_install.sql
+PASS  runs in order: 2_hudoori-admin-ui-v2.sql
+PASS  runs in order: 3_admin-settings.sql
+PASS  defaults are seeded (not blank)  — جامعة دمنهور / Damanhour University
+PASS  non-admin cannot save settings  — هذا الحساب ليس مدير نظام.
+PASS  name saved and read back  — جامعة اختبار / Test University
+PASS  empty name rejected with Arabic message  — اسم الجامعة بالعربية مطلوب.
+PASS  staff_me returns email and phone columns  — email=null
+PASS  duplicate staff code gives an Arabic message  — الرقم الوظيفي X-9002 مستخدم لحساب آخر. اختر رقماً غيره.
+PASS  duplicate email gives an Arabic message  — البريد taken@example.edu مستخدم لحساب آخر.
+PASS  malformed email rejected  — البريد الإلكتروني غير مقبول: اكتبه بالشكل name@exa
+PASS  valid edit saves name, code, email, phone
+PASS  self update works and clears optional phone
+PASS  session still resolves after the edit  — أ.د. محمد خالد علي

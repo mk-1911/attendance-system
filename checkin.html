@@ -123,7 +123,7 @@
         <div class="session-box u13076d">
           <div class="big-code">${escapeHtml(String(code))}</div>
           <div class="session-meta u6377d2">
-            <span>${fmtDate(new Date())}</span><span>${fmtTime(r.checked_in_at || new Date())}</span>
+            <span>${fmtDate(r.session_date || info.session_date || new Date())}</span><span class="u-nowrap">سُجّل <bdi dir="ltr">${fmtTime(r.checked_in_at || new Date())}</bdi></span>
           </div>
         </div>
         <p class="small muted u13076d">يمكنك إغلاق الصفحة الآن.</p>`;

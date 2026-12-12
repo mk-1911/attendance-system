@@ -61,7 +61,7 @@ function draw() {
     </div>
     <div class="card ube2540">
       <div class="card-head"><h3>الطلاب</h3>
-        <span class="small muted">${fmtInt(TOTAL)} طالباً · صفحة ${fmtInt(pg)} من ${fmtInt(pages)}</span></div>
+        <span class="small muted">${arStudents(TOTAL)} · <span class="u-nowrap">صفحة ${fmtInt(pg)} من ${fmtInt(pages)}</span></span></div>
     <div class="table-wrap">
       ${ROWS.length ? `<table><thead><tr>
         <th>الرقم</th><th>الاسم</th><th>الموبايل</th><th>المحافظة</th><th>المقررات</th>

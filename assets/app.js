@@ -47,6 +47,28 @@ function cleanError(error) {
   return msg.replace(/^ERROR:\s*/i, '').trim();
 }
 
+/* اسم الجامعة: يُقرأ مرة ويُخزَّن، ويظهر تحت Hudoori */
+async function institutionName() {
+  try {
+    const cached = localStorage.getItem('inst_name');
+    if (cached) return cached;
+  } catch (e) {}
+  try {
+    const rows = await rpc('system_settings_public', {});
+    const nm = (rows && rows[0] && rows[0].institution_name_ar) || '';
+    if (nm) { try { localStorage.setItem('inst_name', nm); } catch (e) {} }
+    return nm;
+  } catch (e) { return ''; }
+}
+
+async function paintInstitution() {
+  const nm = await institutionName();
+  const el = document.getElementById('instName');
+  if (el) { el.textContent = nm || ''; el.style.display = nm ? '' : 'none'; }
+  const bi = document.querySelector('.brand-inst');
+  if (bi && nm) bi.textContent = nm;
+}
+
 /* ---------- تنسيق ---------- */
 const AR = 'ar-EG-u-nu-latn';
 const fmtInt = (n) => new Intl.NumberFormat(AR).format(Number(n || 0));
@@ -124,4 +146,118 @@ function homeFor(me) {
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
+})();
+
+if (document.getElementById('instName') || document.querySelector('.brand-inst')) paintInstitution();
+
+/* ---------- رمز الحضور الحيّ: مصدر واحد لبوابة التدريس وشاشة مدير النظام ---------- */
+function checkinUrl(token) {
+  const base = (typeof PUBLIC_SITE_URL === 'string' && PUBLIC_SITE_URL) ? PUBLIC_SITE_URL : (location.origin + '/');
+  return `${base.replace(/\/?$/, '/')}checkin.html?t=${encodeURIComponent(token || '')}`;
+}
+
+function qrDataUrl(text) {
+  if (typeof window.qrcode !== 'function') return '';
+  try {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const count = qr.getModuleCount();
+    const quiet = 4, scale = 8;
+    const size = (count + quiet * 2) * scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = size; canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#101a2b';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+      }
+    }
+    return canvas.toDataURL('image/png');
+  } catch (e) { return ''; }
+}
+
+/* الرمز الحيّ: يُصدر من قاعدة البيانات ويُحدَّث كل نصف دقيقة. لا يطول عمره من الواجهة. */
+async function liveQr(p_token, sessionId) {
+  try {
+    const rows = await rpc('staff_session_token', { p_token, p_session_id: Number(sessionId) });
+    const r = rows && rows[0];
+    if (!r) return { img: '', hint: 'الرمز غير متاح', url: '' };
+    const url = checkinUrl(r.token);
+    return { img: qrDataUrl(url), url, hint: 'رمز الحضور الحيّ — يتغيّر كل نصف دقيقة', seconds: Number(r.seconds_left) || 30 };
+  } catch (e) {
+    return { img: '', hint: e.message, url: '' };
+  }
+}
+
+let qrLoopTimer = null;
+
+function startQrLoop(p_token, sessionId) {
+  stopQrLoop();
+  const tick = async () => {
+    if (!document.getElementById('qrBox')) return stopQrLoop();
+    const q = await liveQr(p_token, sessionId);
+    const box = document.getElementById('qrBox');
+    if (!box) return stopQrLoop();
+    if (q.img) box.innerHTML = `<img src="${q.img}" alt="QR">`;
+    const hint = document.getElementById('qrHint');
+    const urlEl = document.getElementById('qrUrl');
+    if (hint) hint.textContent = q.hint;
+    if (urlEl && q.url) { urlEl.textContent = q.url; urlEl.title = q.url; }
+    const cp = document.getElementById('qrCopy');
+    if (cp && q.url) cp.setAttribute('data-url', q.url);
+    const bar = document.getElementById('qrBar');
+    if (bar && q.seconds) {
+      bar.style.transition = 'none';
+      bar.style.width = '100%';
+      requestAnimationFrame(() => {
+        bar.style.transition = `width ${Math.max(5, q.seconds)}s linear`;
+        bar.style.width = '0%';
+      });
+    }
+    qrLoopTimer = setTimeout(tick, 3000);
+  };
+  tick();
+}
+
+function stopQrLoop() {
+  if (qrLoopTimer) { clearTimeout(qrLoopTimer); qrLoopTimer = null; }
+}
+
+/* ---------- جمع عربي صحيح: 1 / 2 / 3-10 / 11+ ---------- */
+function arPlural(n, one, few, many, two) {
+  const v = Math.abs(Number(n) || 0);
+  if (v === 1) return one;
+  if (v === 2) return two || few;
+  if (v >= 3 && v <= 10) return few;
+  return many;
+}
+function arStudents(n) { return `${fmtInt(n)} ${arPlural(n, 'طالب', 'طلاب', 'طالباً', 'طالبان')}`; }
+function arSections(n) { return `${fmtInt(n)} ${arPlural(n, 'شعبة', 'شعب', 'شعبة', 'شعبتان')}`; }
+function arPages(n) { return `${fmtInt(n)} ${arPlural(n, 'صفحة', 'صفحات', 'صفحة', 'صفحتان')}`; }
+function arLectures(n) { return `${fmtInt(n)} ${arPlural(n, 'محاضرة', 'محاضرات', 'محاضرة', 'محاضرتان')}`; }
+
+/* ---------- على الهاتف: كل صف جدول يصبح بطاقة بعناوين ظاهرة ---------- */
+function labelTables(root) {
+  (root || document).querySelectorAll('table:not([data-labelled])').forEach((t) => {
+    const heads = Array.from(t.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+    if (!heads.length) return;
+    t.querySelectorAll('tbody tr').forEach((tr) => {
+      Array.from(tr.children).forEach((td, i) => {
+        if (heads[i] && !td.hasAttribute('data-label') && !td.hasAttribute('colspan')) td.setAttribute('data-label', heads[i]);
+      });
+    });
+    t.setAttribute('data-labelled', '1');
+    t.classList.add('table-cards');
+  });
+}
+(function watchTables() {
+  const run = () => labelTables(document);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
+  else run();
+  const mo = new MutationObserver(() => { clearTimeout(mo._t); mo._t = setTimeout(run, 60); });
+  const start = () => mo.observe(document.body, { childList: true, subtree: true });
+  if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

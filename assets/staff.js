@@ -5,15 +5,20 @@ const state = { qrTimer: null, token: '', staff: null, sections: [], view: 'dash
 const content = $('#content');
 const modalRoot = $('#modalRoot');
 
-const META = {
-  dashboard: { title: 'لوحة التحكم', sub: 'نظرة سريعة على مقرراتك وحضور طلابك' },
-  sections: { title: 'مقرراتي', sub: 'الشعب المسندة إليك هذا الفصل' },
-  sessions: { title: 'المحاضرات', sub: 'كل محاضراتك وجلسات الحضور' },
-  section: { title: 'تفاصيل الشعبة', sub: 'كشف الطلاب والمحاضرات' },
-  session: { title: 'جلسة الحضور', sub: 'تسجيل الحضور المباشر' },
-  reports: { title: 'التقارير', sub: 'ملخص الغياب لكل شعبة وتصدير CSV' },
-  settings: { title: 'الإعدادات', sub: 'بيانات حسابك وكلمة المرور' }
-};
+const IS_ADMIN = () => !!(state.staff && state.staff.is_system_admin);
+function metaFor(view) {
+  const admin = IS_ADMIN();
+  const base = {
+    dashboard: { title: 'لوحة التحكم', sub: admin ? 'المحاضرة الجارية وحالة الحضور في كل الشعب' : 'نظرة سريعة على مقرراتك وحضور طلابك' },
+    sections: { title: admin ? 'الحضور' : 'مقرراتي', sub: admin ? 'كل الشعب الفعّالة في الجامعة' : 'الشعب المسندة إليك هذا الفصل' },
+    sessions: { title: 'المحاضرات', sub: admin ? 'كل المحاضرات وجلسات الحضور' : 'كل محاضراتك وجلسات الحضور' },
+    section: { title: 'تفاصيل الشعبة', sub: 'كشف الطلاب والمحاضرات' },
+    session: { title: 'جلسة الحضور', sub: 'تسجيل الحضور المباشر' },
+    reports: { title: 'التقارير', sub: 'ملخص الغياب لكل شعبة وتصدير CSV' },
+    settings: { title: 'الإعدادات', sub: 'بيانات حسابك وكلمة المرور' }
+  };
+  return base[view] || base.dashboard;
+}
 
 const STATE_BADGE = {
   ok: '<span class="badge ok">منتظم</span>',
@@ -47,6 +52,12 @@ const SESSION_BADGE = {
   // القائمة تُبنى من الجلسة لا من الصفحة
   rpc('staff_me', { p_token: state.token }).then((rows) => {
     state.me = rows && rows[0];
+    /* الصلاحيات تأتي من الخادم لا من نسخة التخزين المحلي */
+    if (state.me) {
+      state.staff = Object.assign({}, state.staff, state.me);
+      $('#userRole').textContent = state.me.is_system_admin ? 'مدير النظام'
+        : ([state.me.academic_title, state.me.department_ar].filter(Boolean).join(' · ') || 'هيئة التدريس');
+    }
     renderNav();
     show('dashboard');
     if (state.me && state.me.must_change_password) {
@@ -100,7 +111,7 @@ async function logout() {
 async function show(view, keepScroll) {
   if (state.timer) { clearInterval(state.timer); state.timer = null; }
   state.view = view;
-  const meta = META[view] || META.dashboard;
+  const meta = metaFor(view);
   $('#pageTitle').textContent = meta.title;
   $('#pageSub').textContent = meta.sub;
   const navRoot = $('#navRoot');
@@ -151,61 +162,110 @@ async function renderDashboard() {
   state.sections = home.sections || [];
   const o = home.overview || {};
   const atRisk = (home.at_risk || []).map((r) => Object.assign({}, r, {
-    section: state.sections.find((s) => String(s.section_id) === String(r.section_id)) || {}
+    section: state.sections.find((s) => String(s.section_id) === String(r.section_id))
+      || state.sections.find((s) => `${s.course_code}-${s.section_no}` === String(r.section_code))
+      || {}
   }));
 
   const anyHeld = state.sections.some((s) => Number(s.sessions_held) > 0);
+  const today = new Date().getDay();
   const openNow = state.sections.filter((s) => s.open_session_id);
-  const todaySessions = openNow.length ? openNow : state.sections.filter((s) => Number(s.day_of_week) === new Date().getDay());
+  const scheduled = state.sections.filter((s) => Number(s.day_of_week) === today);
+  const hero = openNow[0] || scheduled[0] || null;
+  /* وقت واحد من مصدر واحد: الشارة والشريحة تقرآن نفس المتغيّر */
+  const heroTime = hero ? `${hhmm(hero.starts_at)}–${hhmm(hero.ends_at)}` : '';
 
   content.innerHTML = `
-    <div class="grid kpis ube2540">
-      ${kpi('teal', 'الشعب التي أدرّسها', fmtInt(o.sections), `${fmtInt(o.students)} طالباً مسجّلاً`, 'book')}
-      ${kpi('blue', 'محاضرات اليوم', fmtInt(o.today_sessions), openNow.length ? `${fmtInt(openNow.length)} جلسة مفتوحة الآن` : 'لا جلسات مفتوحة', 'cal')}
-      ${kpi('warn', 'طلاب تجاوزوا حد الإنذار', fmtInt(o.warnings), 'الحد الافتراضي 10٪ من المحاضرات', 'alert')}
-      ${kpi('ok', 'متوسط نسبة الغياب', anyHeld ? fmtPct(o.avg_absence) : '<span class="muted">لا محاضرات بعد</span>', anyHeld ? 'لكل طلابك هذا الفصل' : 'لم تُسجّل محاضرة مغلقة بعد', 'chart')}
-    </div>
+    ${hero ? `
+    <section class="card hero-lecture">
+      <div class="hero-top">
+        <span class="badge ${hero.open_session_id ? 'teal' : 'blue'}">${hero.open_session_id ? 'جلسة مفتوحة الآن' : 'محاضرة اليوم'}</span>
+        <span class="hero-when"><bdi dir="ltr">${heroTime}</bdi></span>
+      </div>
+      <h2 class="hero-title">${escapeHtml(hero.course_name)}</h2>
+      <div class="hero-meta">
+        <span class="hero-chip"><b>${escapeHtml(hero.course_code)}</b> · شعبة ${fmtInt(hero.section_no)}</span>
+        <span class="hero-chip">${iconSvg('clock')} <span class="hero-k">الموعد</span> <bdi dir="ltr">${heroTime}</bdi></span>
+        <span class="hero-chip">${iconSvg('pin')} <span class="hero-k">القاعة</span> ${escapeHtml(hero.room || 'بدون قاعة')}</span>
+        <span class="hero-chip">${iconSvg('users')} <span class="hero-k">طلاب</span> <b class="num">${fmtInt(hero.students_count)}</b></span>
+        <span class="hero-chip">${iconSvg('book')} <span class="hero-k">محاضرات سابقة</span> <b class="num">${fmtInt(hero.sessions_held)}</b></span>
+      </div>
+      <div class="hero-actions">
+        <button class="btn" type="button" data-start-lecture="${hero.section_id}">${hero.open_session_id ? 'متابعة الحضور ورمز الدخول' : 'افتح المحاضرة واعرض الرمز'}</button>
+        <button class="btn ghost" type="button" data-goto="sections">كل المقررات</button>
+      </div>
+      ${scheduled.length > 1 ? `<div class="hero-more">وأيضاً اليوم:
+        ${scheduled.slice(1, 4).map((s) => `<button class="chip-btn" type="button" data-start-lecture="${s.section_id}">${escapeHtml(s.course_code)} · شعبة ${fmtInt(s.section_no)} · <bdi dir="ltr">${hhmm(s.starts_at)}</bdi></button>`).join('')}
+      </div>` : ''}
+    </section>`
+    : `
+    <section class="card hero-lecture">
+      <div class="hero-top">
+        <span class="badge muted">لا محاضرة مجدولة اليوم</span>
+        <span class="hero-when">${dayName(today)}</span>
+      </div>
+      <h2 class="hero-title">ابدأ محاضرة الآن</h2>
+      <p class="hero-sub">المحاضرات لا تلتزم دائماً بالجدول. اختر الشعبة، وتُفتح المحاضرة ويظهر رمز الحضور فوراً.</p>
+      ${state.sections.length ? `<div class="hero-sections">
+        ${state.sections.map((s) => `<button class="btn ghost" type="button" data-start-lecture="${s.section_id}">
+          <span class="hero-btn-main">${escapeHtml(s.course_code)} · شعبة ${fmtInt(s.section_no)}</span>
+          <span class="hero-btn-sub">${fmtInt(s.students_count)} طالباً</span></button>`).join('')}
+      </div>`
+      : emptyBlock('لا توجد شعب فعّالة بعد', IS_ADMIN() ? 'أضف الشعب من صفحة الهيكل الأكاديمي، ثم ارجع إلى هنا.' : 'راجع شؤون أعضاء هيئة التدريس لإسناد مقرراتك.', '📚')}
+    </section>`}
 
-    <div class="grid cols-2 ube2540">
-      <section class="card">
-        <div class="card-head"><h2>محاضرات اليوم</h2>
-          <span class="spacer"></span>
-          <button class="btn ghost sm" data-goto="sections">كل المقررات</button></div>
-        ${todaySessions.length ? `<div class="list">${todaySessions.map((s) => `
-          <div class="list-row">
-            <div class="list-main">
-              <div class="t-name">${escapeHtml(s.course_name)}</div>
-              <div class="t-sub">${escapeHtml(s.course_code)} · شعبة ${fmtInt(s.section_no)} · ${escapeHtml(s.room || 'بدون قاعة')}</div>
-            </div>
-            ${s.open_session_id ? SESSION_BADGE.open : `<span class="badge blue">${dayName(s.day_of_week)} ${hhmm(s.starts_at)}</span>`}
-            <button class="btn sm" data-open-section="${s.section_id}">${s.open_session_id ? 'متابعة الحضور' : 'فتح الشعبة'}</button>
-          </div>`).join('')}</div>`
-        : emptyBlock('لا محاضرات مجدولة اليوم', 'ستظهر هنا المحاضرات المفتوحة أو المجدولة في يومك.', '🗓️')}
-      </section>
-
-      <section class="card">
-        <div class="card-head"><h2>أعلى نسب غياب</h2></div>
-        ${atRisk.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>الطالب</th><th>الغياب</th><th>النسبة</th></tr></thead>
-          <tbody>${atRisk.slice(0, 6).map((r) => `<tr>
-            <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub">${escapeHtml(r.section.course_code)} · شعبة ${fmtInt(r.section.section_no)}</div></td>
-            <td class="num">${fmtInt(r.absences)}/${fmtInt(r.sessions_held)}</td>
-            <td>${percentCell(r)}</td>
-          </tr>`).join('')}</tbody></table></div>`
-        : emptyBlock('لا إنذارات حالياً', 'لم يتجاوز أي طالب حد الغياب المقرر.', '✅')}
-      </section>
+    <div class="quiet-line">
+      <span><b class="num">${fmtInt(o.warnings)}</b> ${arPlural(o.warnings, 'طالب', 'طلاب', 'طالباً', 'طالبان')} فوق حد الإنذار</span>
+      <span class="quiet-dot">·</span>
+      <span>${anyHeld ? `متوسط الغياب ${fmtPct(o.avg_absence)}` : 'لم تُسجَّل محاضرة مغلقة بعد'}</span>
+      <span class="spacer"></span>
+      <a href="./reports.html" class="quiet-link">التقارير والتفاصيل ←</a>
     </div>
 
     <section class="card ube2540">
-      <div class="card-head"><h2>مقرراتي</h2><span class="spacer"></span>
+      <div class="card-head"><h2>${IS_ADMIN() ? 'الشعب' : 'مقرراتي'}</h2><span class="spacer"></span>
         <button class="btn ghost sm" data-goto="sections">عرض الكل</button></div>
       <div class="card-pad"><div class="grid u9f30ae">
-        ${state.sections.slice(0, 3).map(sectionCard).join('') || emptyBlock('لا شعب مسندة إليك', 'راجع شؤون أعضاء هيئة التدريس.', '📚')}
+        ${state.sections.slice(0, 3).map(sectionCard).join('')}
       </div></div>
     </section>
+
+    ${atRisk.length ? `<section class="card ube2540">
+      <div class="card-head"><h2>أعلى نسب غياب</h2><span class="spacer"></span>
+        <a href="./reports.html" class="quiet-link small">كل التقارير ←</a></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>الطالب</th><th>الغياب</th><th>النسبة</th></tr></thead>
+        <tbody>${atRisk.slice(0, 5).map((r) => `<tr>
+          <td><div class="t-name">${escapeHtml(r.full_name)}</div><div class="t-sub">${escapeHtml(sectionLabel(r))}</div></td>
+          <td class="num">${fmtInt(r.absences)}/${fmtInt(r.sessions_held)}</td>
+          <td>${percentCell(r)}</td>
+        </tr>`).join('')}</tbody></table></div>
+    </section>` : ''}
   `;
 
+  $$('[data-start-lecture]').forEach((b) => b.addEventListener('click', () => startLecture(b.dataset.startLecture, b)));
+
   bindCommon();
+}
+
+/* فتح محاضرة اليوم من الصفحة الرئيسية مباشرة: نفس مسار بوابة الشعبة */
+async function startLecture(sectionId, btn) {
+  if (btn) { btn.disabled = true; }
+  try {
+    const rows = await rpc('staff_open_session', {
+      p_token: state.token, p_section_id: Number(sectionId), p_topic: null, p_date: null
+    });
+    const row = rows && rows[0];
+    if (!row) throw new Error('تعذّر فتح المحاضرة.');
+    state.sessionId = row.session_id;
+    state.sectionId = Number(sectionId);
+    toast('فُتحت المحاضرة. اعرض الرمز على الطلاب.', 'ok');
+    show('session');
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    if (authFail(e)) return;
+    toast(e.message, 'err');
+  }
 }
 
 function kpi(tone, label, value, foot, icon) {
@@ -220,6 +280,9 @@ function iconSvg(name) {
   const paths = {
     book: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6.5A2.5 2.5 0 0 1 4 18.5Z"/><path d="M8 3v18"/>',
     cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/>',
+    pin: '<path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.6"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
     chart: '<path d="M4 20V9M10 20V4M16 20v-7M22 20H2"/>'
   };
@@ -243,18 +306,19 @@ function percentCell(r) {
 function sectionCard(s) {
   return `<article class="section-card" data-open-section="${s.section_id}">
     <div class="uc36754">
-      <span class="course-code">${escapeHtml(s.course_code)}</span>
+      <span class="course-code" dir="ltr">${escapeHtml(s.course_code)}</span>
       ${s.open_session_id ? SESSION_BADGE.open : ''}
     </div>
     <div>
       <div class="ua97bc7">${escapeHtml(s.course_name)}</div>
-      <div class="small muted">شعبة ${fmtInt(s.section_no)} · ${escapeHtml(s.term_name || '')}</div>
+      <div class="small muted"><span>شعبة <b class="num">${fmtInt(s.section_no)}</b></span> · <span>${escapeHtml(s.term_name || '')}</span></div>
     </div>
     <div class="section-meta">
-      <span>👥 ${fmtInt(s.students_count)} طالباً</span>
-      <span>🗓️ ${dayName(s.day_of_week)} ${hhmm(s.starts_at)}–${hhmm(s.ends_at)}</span>
-      <span>📍 ${escapeHtml(s.room || '—')}</span>
-      <span>📊 ${fmtInt(s.sessions_held)} محاضرة</span>
+      <span class="meta-item"><span class="meta-k">طلاب</span> <b class="num">${fmtInt(s.students_count)}</b></span>
+      <span class="meta-item"><span class="meta-k">الموعد</span> <bdi dir="ltr">${hhmm(s.starts_at)}–${hhmm(s.ends_at)}</bdi></span>
+      <span class="meta-item"><span class="meta-k">اليوم</span> ${dayName(s.day_of_week)}</span>
+      <span class="meta-item"><span class="meta-k">القاعة</span> ${escapeHtml(s.room || '—')}</span>
+      <span class="meta-item"><span class="meta-k">محاضرات</span> <b class="num">${fmtInt(s.sessions_held)}</b></span>
     </div>
   </article>`;
 }
@@ -268,7 +332,7 @@ function bindCommon() {
 async function renderSections() {
   state.sections = await rpc('staff_sections', { p_token: state.token });
   content.innerHTML = `<div class="grid ueeb03e">
-    ${state.sections.map(sectionCard).join('') || emptyBlock('لا شعب مسندة إليك هذا الفصل', 'راجع شؤون أعضاء هيئة التدريس.', '📚')}
+    ${state.sections.map(sectionCard).join('') || emptyBlock(IS_ADMIN() ? 'لا شعب فعّالة' : 'لا شعب مسندة إليك هذا الفصل', IS_ADMIN() ? 'أضفها من صفحة الهيكل الأكاديمي.' : 'راجع شؤون أعضاء هيئة التدريس.', '📚')}
   </div>`;
   bindCommon();
 }
@@ -299,7 +363,7 @@ async function renderSection(sectionId) {
 
   content.innerHTML = `
     <div class="uc6f8fc">
-      <button class="btn ghost sm" data-goto="sections">→ مقرراتي</button>
+      <button class="btn ghost sm" data-goto="sections">→ ${IS_ADMIN() ? 'الحضور' : 'مقرراتي'}</button>
     </div>
 
     ${(news || []).length ? `
@@ -390,6 +454,15 @@ async function renderSection(sectionId) {
   }));
 }
 
+/* تسمية الشعبة لصفوف الخطر: تأتي section_code من الخادم، وقد تأتي الشعبة كاملة */
+function sectionLabel(r) {
+  const s = r.section || {};
+  if (s.course_code) return `${s.course_code} · شعبة ${fmtInt(s.section_no)}`;
+  const m = String(r.section_code || '').match(/^(.*)-(\d+)$/);
+  if (m) return `${m[1]} · شعبة ${fmtInt(m[2])}`;
+  return String(r.section_code || '');
+}
+
 function miniStat(label, value, tone) {
   return `<div><div class="small muted">${escapeHtml(label)}</div>
     <div class="u328f99 ${tone ? 'badge-' + tone : ''}">${value}</div></div>`;
@@ -418,11 +491,11 @@ async function openToday(s) {
 async function renderSession(sessionId) {
   if (!sessionId) return show('sessions');
   const info = await rpc('staff_session', { p_token: state.token, p_session_id: Number(sessionId) });
-  if (!info || !info.length) throw new Error('المحاضرة غير موجودة أو ليست من مقرراتك.');
+  if (!info || !info.length) throw new Error('المحاضرة غير موجودة أو ليست من الشعب المتاحة لك.');
   const s = info[0];
   const roster = await rpc('staff_session_roster', { p_token: state.token, p_session_id: Number(sessionId) });
 
-  const qr = await liveQr(s.session_id);
+  const qr = await liveQr(state.token, s.session_id);
 
   content.innerHTML = `
     <div class="uc6f8fc">
@@ -432,7 +505,7 @@ async function renderSession(sessionId) {
 
     <div class="session-layout">
       <section class="card">
-        <div class="card-head"><h2>رمز الحضور الثابت</h2></div>
+        <div class="card-head"><h2>رمز الحضور</h2></div>
         <div class="qr-card">
           <div class="qr-box" id="qrBox">${qr.img ? `<img src="${qr.img}" alt="QR">` : '<div class="small muted u64f1f1">تعذّر توليد الرمز</div>'}</div>
           <div class="uf85862">
@@ -478,7 +551,7 @@ async function renderSession(sessionId) {
   $('#backSection').addEventListener('click', () => { stopQrLoop(); state.sectionId = s.section_id; show('section'); });
   bindMarkButtons(roster, Number(sessionId));
   if (s.status === 'open') {
-    startQrLoop(Number(sessionId));
+    startQrLoop(state.token, Number(sessionId));
     $('#closeBtn').addEventListener('click', () => { stopQrLoop(); closeSession(Number(sessionId)); });
     $('#markAllBtn').addEventListener('click', () => markStudents(roster.filter((r) => r.status !== 'present').map((r) => r.student_id), 'present', Number(sessionId)));
     state.timer = setInterval(() => refreshSessionRows(Number(sessionId)), 12000);
@@ -543,78 +616,6 @@ async function closeSession(sessionId) {
     toast(err.message, 'err');
     btn.disabled = false; btn.textContent = 'إغلاق المحاضرة وتسجيل الغياب';
   }
-}
-
-/* رابط الحضور ثابت: نفس الرمز يُطبع مرة واحدة ويُستخدم لكل المحاضرات */
-function checkinUrl(token) {
-  const base = (typeof PUBLIC_SITE_URL === 'string' && PUBLIC_SITE_URL) ? PUBLIC_SITE_URL : (location.origin + '/');
-  return `${base.replace(/\/?$/, '/')}checkin.html?t=${encodeURIComponent(token || '')}`;
-}
-
-/* رمز الحضور الحيّ: يُصدر من قاعدة البيانات ويُحدَّث كل نصف دقيقة */
-async function liveQr(sessionId) {
-  try {
-    const rows = await rpc('staff_session_token', { p_token: state.token, p_session_id: Number(sessionId) });
-    const r = rows && rows[0];
-    if (!r) return { img: '', hint: 'الرمز غير متاح', url: '' };
-    const url = checkinUrl(r.token);
-    return { img: qrDataUrl(url), url, hint: 'رمز حيّ — يتغيّر تلقائياً كل نصف دقيقة', seconds: Number(r.seconds_left) || 30 };
-  } catch (e) {
-    return { img: '', hint: e.message, url: '' };
-  }
-}
-
-function startQrLoop(sessionId) {
-  stopQrLoop();
-  const tick = async () => {
-    if (!document.getElementById('qrBox')) return stopQrLoop();
-    const q = await liveQr(sessionId);
-    const box = document.getElementById('qrBox');
-    if (!box) return stopQrLoop();
-    if (q.img) box.innerHTML = `<img src="${q.img}" alt="QR">`;
-    const hint = document.getElementById('qrHint');
-    const urlEl = document.getElementById('qrUrl');
-    if (hint) hint.textContent = q.hint;
-    if (urlEl && q.url) urlEl.textContent = q.url;
-    const bar = document.getElementById('qrBar');
-    if (bar && q.seconds) {
-      bar.style.transition = 'none';
-      bar.style.width = '100%';
-      requestAnimationFrame(() => {
-        bar.style.transition = `width ${Math.max(5, q.seconds)}s linear`;
-        bar.style.width = '0%';
-      });
-    }
-    state.qrTimer = setTimeout(tick, 3000);
-  };
-  tick();
-}
-
-function stopQrLoop() {
-  if (state.qrTimer) { clearTimeout(state.qrTimer); state.qrTimer = null; }
-}
-
-function qrDataUrl(text) {
-  if (typeof window.qrcode !== 'function') return '';
-  try {
-    const qr = window.qrcode(0, 'M');
-    qr.addData(text);
-    qr.make();
-    const count = qr.getModuleCount();
-    const quiet = 4, scale = 8;
-    const size = (count + quiet * 2) * scale;
-    const canvas = document.createElement('canvas');
-    canvas.width = size; canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#101a2b';
-    for (let r = 0; r < count; r++) {
-      for (let c = 0; c < count; c++) {
-        if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
-      }
-    }
-    return canvas.toDataURL('image/png');
-  } catch (e) { return ''; }
 }
 
 /* ---------------- كل المحاضرات ---------------- */
@@ -724,7 +725,7 @@ function renderSettings() {
           </div>
           <div class="section-meta u3ab15b">
             <span>الرقم الوظيفي: <b class="num">${escapeHtml(s.staff_code || '')}</b></span>
-            <span>الصلاحية: عرض مقرراتك المسندة فقط، وتسجيل الحضور فيها</span>
+            <span>الصلاحية: ${IS_ADMIN() ? 'مدير النظام — كل الشعب وكل المحاضرات' : 'عرض مقرراتك المسندة فقط، وتسجيل الحضور فيها'}</span>
           </div>
           <button class="btn ghost" id="logoutBtn2">تسجيل الخروج</button>
         </div>

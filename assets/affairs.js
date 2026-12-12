@@ -132,24 +132,36 @@ function render(o) {
   const page = Math.min(Math.max(1, stateA.page || 1), pages);
   const pageRows = stateA.rows;
   contentA.innerHTML = `
-    <div class="grid kpis" style="margin-bottom:18px">
-      ${kpiCard('blue', 'طلاب مسجّلون', fmtInt(o.students), `${fmtInt(o.sections)} شعبة نشطة — العدد للطلاب الأفراد`, 'users')}
-      ${kpiCard('warn', 'فوق حد الإنذار', fmtInt(o.warnings), '10% من محاضرات المادة', 'alert')}
-      ${kpiCard('bad', 'فوق حد الحرمان', fmtInt(o.blocked), '25% من محاضرات المادة', 'ban')}
-      ${kpiCard('teal', 'متوسط الغياب', Number(o.sessions_held) === 0 ? '<span class="muted">لا محاضرات بعد</span>' : fmtPct(o.avg_absence), Number(o.sessions_held) === 0 ? 'لم تُسجّل محاضرة مغلقة بعد' : `${fmtInt(o.sessions_held)} محاضرة مسجّلة`, 'chart')}
+    <section class="card search-hero">
+      <form id="findForm" class="search-form" novalidate>
+        <label class="search-label" for="fSearch">ابحث عن طالب</label>
+        <div class="search-row">
+          <input type="search" id="fSearch" placeholder="اسم الطالب أو رقمه الجامعي" value="${escapeHtml(stateA.search)}">
+          <button class="btn" type="submit">ابحث</button>
+        </div>
+        <div class="search-sub">
+          <select id="fSection">
+            <option value="">كل الشعب</option>
+            ${stateA.sections.map((s) => `<option value="${s.section_id}" ${String(stateA.sectionId) === String(s.section_id) ? 'selected' : ''}>${escapeHtml(s.course_code)} · ${escapeHtml(s.course_name)} · شعبة ${fmtInt(s.section_no)}</option>`).join('')}
+          </select>
+          <span class="small muted">${arStudents(total)} في ${arSections(o.sections)}</span>
+        </div>
+      </form>
+    </section>
+
+    <div class="quiet-line">
+      <span><b class="num">${fmtInt(o.warnings)}</b> ${arPlural(o.warnings, 'طالب', 'طلاب', 'طالباً', 'طالبان')} فوق حد الإنذار</span>
+      <span class="quiet-dot">·</span>
+      <span><b class="num">${fmtInt(o.blocked)}</b> ${arPlural(o.blocked, 'طالب', 'طلاب', 'طالباً', 'طالبان')} فوق حد الحرمان</span>
+      <span class="quiet-dot">·</span>
+      <span>${Number(o.sessions_held) === 0 ? 'لا محاضرات مغلقة بعد' : 'متوسط الغياب ' + fmtPct(o.avg_absence)}</span>
+      <span class="spacer"></span>
+      <button class="quiet-link" type="button" data-min="10">الإنذارات ←</button>
     </div>
 
     <section class="card" style="margin-bottom:18px">
       <div class="card-head"><h2>${stateA.min === 0 ? 'كل الطلاب' : stateA.min === 25 ? 'المعرضون للحرمان' : 'الطلاب فوق حد الإنذار'}</h2>
-        <span class="spacer"></span><span class="small muted">${fmtInt(total)} طالباً · صفحة ${fmtInt(page)} من ${fmtInt(pages)}</span></div>
-      <div class="card-pad" style="display:flex;flex-wrap:wrap;gap:10px;border-bottom:1px solid var(--line-2)">
-        <select id="fSection" style="max-width:260px">
-          <option value="">كل الشعب</option>
-          ${stateA.sections.map((s) => `<option value="${s.section_id}" ${String(stateA.sectionId) === String(s.section_id) ? 'selected' : ''}>${escapeHtml(s.course_code)} · ${escapeHtml(s.course_name)} · شعبة ${fmtInt(s.section_no)}</option>`).join('')}
-        </select>
-        <input type="text" id="fSearch" placeholder="بحث بالاسم أو الرقم الجامعي" value="${escapeHtml(stateA.search)}" style="max-width:260px">
-        <button class="btn ghost sm" id="fApply">تطبيق</button>
-      </div>
+        <span class="spacer"></span><span class="small muted">${arStudents(total)} · <span class="u-nowrap">صفحة ${fmtInt(page)} من ${fmtInt(pages)}</span></span></div>
       <div class="table-wrap"><table>
         <thead><tr><th>الطالب</th><th class="hide-sm">المقرر</th><th>الغياب</th><th>النسبة</th><th>الحالة</th><th class="hide-sm">آخر حضور</th></tr></thead>
         <tbody>${pageRows.map((r) => `<tr>
@@ -193,14 +205,22 @@ function render(o) {
   if ($('#prevPage')) $('#prevPage').addEventListener('click', () => { stateA.page = page - 1; load(); });
   if ($('#nextPage')) $('#nextPage').addEventListener('click', () => { stateA.page = page + 1; load(); });
 
-  $('#fApply').addEventListener('click', () => {
+  const findForm = $('#findForm');
+  if (findForm) findForm.addEventListener('submit', (e) => {
+    e.preventDefault();
     stateA.sectionId = $('#fSection').value;
     stateA.search = $('#fSearch').value.trim();
     stateA.page = 1;
     load();
   });
-  $('#fSection').addEventListener('change', () => { stateA.sectionId = $('#fSection').value; stateA.page = 1; load(); });
-  $('#fSearch').addEventListener('keydown', (e) => { if (e.key === 'Enter') { stateA.search = e.target.value.trim(); stateA.page = 1; load(); } });
+  if ($('#fSection')) $('#fSection').addEventListener('change', () => { stateA.sectionId = $('#fSection').value; stateA.page = 1; load(); });
+  $$('[data-min]').forEach((b) => b.addEventListener('click', () => {
+    stateA.min = Number(b.dataset.min);
+    $$('.nav-item').forEach((x) => x.classList.toggle('active', Number(x.dataset.min) === stateA.min));
+    $('#pageTitle').textContent = stateA.min === 0 ? 'كل الطلاب' : stateA.min === 25 ? 'المعرضون للحرمان (25%)' : 'الإنذارات (10%)';
+    $('#pageSub').textContent = stateA.min === 0 ? 'كل الطلاب المسجلين في الشعب' : 'الطلاب الذين تجاوزوا حد الغياب المسموح';
+    load();
+  }));
 }
 
 function bar(r, sessions) {

@@ -57,13 +57,16 @@
   }
 
   /* عناصر داخل بوابة التدريس (تبويبات في الصفحة نفسها) */
-  const STAFF_VIEWS = [
-    { view: 'dashboard', label: 'لوحة التحكم', icon: 'home' },
-    { view: 'sections', label: 'مقرراتي', icon: 'book' },
-    { view: 'sessions', label: 'المحاضرات', icon: 'cal' },
-    { view: 'reports', label: 'التقارير', icon: 'chart' },
-    { view: 'settings', label: 'حسابي', icon: 'gear' }
-  ];
+  function staffViews(me) {
+    const admin = !!(me && me.is_system_admin);
+    return [
+      { view: 'dashboard', label: 'لوحة التحكم', icon: 'home' },
+      { view: 'sections', label: admin ? 'الحضور' : 'مقرراتي', icon: 'book' },
+      { view: 'sessions', label: 'المحاضرات', icon: 'cal' },
+      { view: 'reports', label: 'التقارير', icon: 'chart' },
+      { view: 'settings', label: 'حسابي', icon: 'gear' }
+    ];
+  }
 
   function itemHtml(it, active) {
     const isActive = active === it.key || active === it.view;
@@ -72,6 +75,13 @@
       return `<button class="nav-item ${isActive ? 'active' : ''}" data-view="${it.view}">${svg}${it.label}</button>`;
     }
     return `<a class="nav-item ${isActive ? 'active' : ''}" href="${it.href}" style="text-decoration:none">${svg}${it.label}</a>`;
+  }
+
+  /* صفحات شؤون الطلاب: بطاقة حسابي فيها تغيير كلمة المرور، بنفس نموذج بوابة التدريس */
+  const AFFAIRS_PAGES = ['affairs', 'students', 'analytics', 'audit'];
+  function accountItem() {
+    const svg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICON.gear}</svg>`;
+    return `<button class="nav-item" type="button" data-account="1">${svg}حسابي</button>`;
   }
 
   /* القائمة حسب الصلاحيات. includeStaffViews لبوابة التدريس فقط */
@@ -83,7 +93,7 @@
     let staffBlockDone = false;
     allowed.forEach((k) => {
       if ((k === 'staff' || k === 'reports') && !staffBlockDone && opts && opts.staffViews) {
-        STAFF_VIEWS.forEach((v) => out.push(itemHtml(v, active)));
+        staffViews(me).forEach((v) => out.push(itemHtml(v, active)));
         staffBlockDone = true;
         return;
       }
@@ -94,6 +104,7 @@
       out.push(itemHtml(Object.assign({ key: k }, PAGES[k]), active));
     });
     if (!staffBlockDone && c.staff) out.push(itemHtml(PAGES.staff, active));
+    if (c.affairs && AFFAIRS_PAGES.indexOf(active) >= 0) out.push(accountItem());
     return out.join('');
   }
 
@@ -140,6 +151,19 @@
     if (nm) nm.textContent = (me && me.full_name) || '—';
     const ini = document.getElementById('userInitials');
     if (ini) ini.textContent = initials((me && me.full_name) || '');
+    const brand = document.querySelector('.sidebar .brand');
+    if (brand) {
+      const txt = brand.querySelector('div:last-child');
+      if (txt && !txt.querySelector('.brand-inst')) {
+        const d = document.createElement('div');
+        d.className = 'brand-inst';
+        d.textContent = (function () { try { return localStorage.getItem('inst_name') || ''; } catch (e) { return ''; } })();
+        txt.appendChild(d);
+        if (typeof institutionName === 'function') {
+          institutionName().then((nm) => { if (nm) d.textContent = nm; });
+        }
+      }
+    }
     const role = document.getElementById('userRole');
     if (role) role.textContent = roleOf(me) === 'system_admin' ? 'مدير النظام'
       : roleOf(me) === 'affairs' ? 'شؤون الطلاب'
@@ -163,6 +187,14 @@
       const sc = document.querySelector('.scrim'); if (sc) sc.remove();
     }));
   }
+
+  /* فتح بطاقة حسابي من القائمة: تُعرض مكان محتوى الصفحة ثم تعود بزر رجوع */
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-account]');
+    if (!btn) return;
+    ev.preventDefault();
+    if (window.ACCOUNT) window.ACCOUNT.show(getStaff());
+  });
 
   window.NAV = { caps, roleOf, homeOf, canSee, render, deniedHtml, mountShell, PAGES, NEED_LABEL };
 })();
