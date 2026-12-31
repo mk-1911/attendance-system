@@ -140,9 +140,14 @@ set pin_salt = 'seed-' || st.student_id::text,
 where st.email like 'std%@damanhur.edu.eg';
 
 -- 11) كلمات مرور الحسابات -------------------------------------------
-select login.app_set_staff_password('S-1001', 'Teacher123');
-select login.app_set_staff_password('S-1002', 'Teacher123');
-select login.app_set_staff_password('A-2001', 'Affairs123');
+-- كلمات المرور غير منشورة: كل تثبيت يولّد كلمة مرور عشوائية لهذه الحسابات.
+-- عيِّن كلمة مرور تعرفها بنفسك من SQL Editor:
+--   select login.app_set_staff_password('S-1001', 'كلمة-مرور-قوية');
+--   select login.app_set_staff_password('S-1002', 'كلمة-مرور-قوية-أخرى');
+--   select login.app_set_staff_password('A-2001', 'كلمة-مرور-قوية-ثالثة');
+select login.app_set_staff_password('S-1001', gen_random_uuid()::text);
+select login.app_set_staff_password('S-1002', gen_random_uuid()::text);
+select login.app_set_staff_password('A-2001', gen_random_uuid()::text);
 
 -- حسابات تجريبية: لا نطلب تغيير كلمة المرور في أول دخول
 update login.staff set must_change_password = false
