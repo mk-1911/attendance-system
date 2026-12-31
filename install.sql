@@ -2562,6 +2562,15 @@ alter table login.staff add column if not exists is_system_admin boolean not nul
 create index if not exists staff_system_admin_idx on login.staff(is_system_admin) where is_system_admin;
 
 -- ---------- الحسابان (كلمات المرور تُغيَّر من لوحة مدير النظام) ----------
+-- ⚠️ كلمات المرور لا تُكتب في هذا الملف ولا تُرفع معه.
+-- يُنشَأ الحسابان في الكتلة التالية بعنصر نائب غير صالح ('REPLACE_BEFORE_INSTALL') لا يطابق أي كلمة مرور،
+-- فلا يستطيع أي من الحسابين الدخول قبل تعيين كلمة مروره.
+-- عيِّن كلمة المرور بعد التثبيت من Supabase ← SQL Editor:
+--   select login.app_set_staff_password('X-9001', '<كلمة مرور قوية>');
+--   select login.app_set_staff_password('X-9002', '<كلمة مرور قوية أخرى>');
+-- أو عيِّنها قبل التثبيت: استبدل 'REPLACE_BEFORE_INSTALL' في السطرين أدناه بالتعبير
+--   login.app_hash_secret('<كلمة المرور>', v_salt)
+-- في نسخة محلية فقط لا تُرفع إلى المستودع.
 do $$
 declare v_salt text; v_hash text;
 begin
@@ -2571,7 +2580,7 @@ begin
                             can_view_all_sections, can_manage_settings,
                             password_salt, password_hash, must_change_password)
     values ('X-9001', 'مدير النظام — الحساب الأول', 'مدير النظام', true, true, true, true,
-            v_salt, login.app_hash_secret('Nile$Admin-9001', v_salt), true);
+            v_salt, 'REPLACE_BEFORE_INSTALL', true);
   end if;
   if not exists (select 1 from login.staff where staff_code = 'X-9002') then
     v_salt := replace(gen_random_uuid()::text, '-', '');
@@ -2579,7 +2588,7 @@ begin
                             can_view_all_sections, can_manage_settings,
                             password_salt, password_hash, must_change_password)
     values ('X-9002', 'مدير النظام — الحساب الثاني', 'مدير النظام', true, true, true, true,
-            v_salt, login.app_hash_secret('Nile$Admin-9002', v_salt), true);
+            v_salt, 'REPLACE_BEFORE_INSTALL', true);
   end if;
 end $$;
 
